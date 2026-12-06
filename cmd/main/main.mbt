@@ -1,0 +1,232 @@
+///|
+let usage =
+  #|TrailStamp — locate photos on one or more GPS tracks
+  #|  trailstamp --track FILE.gpx [--track FILE.gpx] --out DIR [--offset -08:00] PHOTO.jpg ...
+  #|  --sync CAMERA=GPS    one or two paired ISO timestamps, each with a UTC offset
+  #|  --max-gap SECONDS   largest interval to interpolate within a segment (default 120)
+  #|Each successful photo gets a new PHOTO.jpg.xmp file. Each photo also produces a JSON status line.
+
+///|
+fn read_tracks(paths : Array[String]) -> @trail.TrackLog raise {
+  let segments = []
+  for path in paths {
+    let document = match @gpx.parse_gpx_any(@utf8.decode(load(path))) {
+      Ok(value) => value
+      Err(errors) => fail(path + ": " + @gpx.format_diagnostics(errors))
+    }
+    for track in document.tracks {
+      for segment in track.segments {
+        let mut run : Array[@trail.Fix] = []
+        for pt in segment.points {
+          match pt.time {
+            Some(t) =>
+              run.push({
+                ms: timestamp(t),
+                lat: pt.lat.to_double(),
+                lon: pt.lon.to_double(),
+                ele: pt.ele,
+              })
+            None => {
+              if !run.is_empty() {
+                segments.push(run)
+              }
+              run = []
+            }
+          }
+        }
+        if !run.is_empty() {
+          segments.push(run)
+        }
+      }
+    }
+  }
+  @trail.TrackLog::new(segments)
+}
+
+///|
+fn exif_text(meta : @meta.TiffBlock, tag : Int32) -> String? {
+  match meta.exif_find(tag) {
+    Some(entry) => entry.value.text()
+    None => None
+  }
+}
+
+///|
+fn exposure(
+  path : String,
+  fallback : String,
+) -> (Int64, (Double, Double)?) raise {
+  guard @meta.jpeg_decode(load(path)) is Some(meta) else {
+    fail("JPEG has no EXIF")
+  }
+  guard meta.date_time_original() is Some(date) else {
+    fail("missing EXIF DateTimeOriginal")
+  }
+  let fraction = exif_text(meta, 0x9291).unwrap_or("").trim().to_owned()
+  let offset = exif_text(meta, 0x9011).unwrap_or("").trim().to_owned()
+  let time = timestamp(
+    if fraction.is_empty() {
+      date
+    } else {
+      date + "." + fraction
+    },
+    fallback=if offset.is_empty() { fallback } else { offset },
+  )
+  (time, meta.gps_lat_lon())
+}
+
+///|
+fn distance_metres(fix : @trail.Fix, lat : Double, lon : Double) -> Double {
+  let radians = @math.PI / 180.0
+  let dy = @math.sin((fix.lat - lat) * radians / 2.0)
+  let dx = @math.sin((fix.lon - lon) * radians / 2.0)
+  let h = dy * dy +
+    @math.cos(fix.lat * radians) * @math.cos(lat * radians) * dx * dx
+  let bounded = if h < 0.0 { 0.0 } else if h > 1.0 { 1.0 } else { h }
+  2.0 * 6371008.8 * @math.asin(bounded.sqrt())
+}
+
+///|
+fn xmp_coordinate(
+  value : Double,
+  positive : String,
+  negative : String,
+) -> String {
+  let units = (value.abs() * 60.0 * 10000000.0).round().to_int64()
+  let degrees = units / 600000000L
+  let minutes = units / 10000000L % 60L
+  let fraction = (10000000L + units % 10000000L).to_string()[1:]
+  let hemisphere = if value < 0.0 { negative } else { positive }
+  "\{degrees},\{minutes}.\{fraction}\{hemisphere}"
+}
+
+///|
+fn sidecar(fix : @trail.Fix) -> String raise {
+  let lat = xmp_coordinate(fix.lat, "N", "S")
+  let lon = xmp_coordinate(fix.lon, "E", "W")
+  let time = iso_date(fix.ms.to_double())
+  let elevation = match fix.ele {
+    None => ""
+    Some(z) => {
+      guard z.abs() < 9007199254740.0 else {
+        fail("elevation exceeds XMP millimetre precision")
+      }
+      let mm = (z.abs() * 1000.0).round().to_int64()
+      let reference = if z < 0.0 { "1" } else { "0" }
+      " exif:GPSAltitude=\"\{mm}/1000\" exif:GPSAltitudeRef=\"\{reference}\""
+    }
+  }
+  "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+  "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
+  "<rdf:Description rdf:about=\"\" xmlns:exif=\"http://ns.adobe.com/exif/1.0/\"" +
+  " exif:GPSMapDatum=\"WGS-84\" exif:GPSLatitude=\"\{lat}\" exif:GPSLongitude=\"\{lon}\"" +
+  " exif:GPSTimeStamp=\"\{time}\"\{elevation}/></rdf:RDF></x:xmpmeta>\n"
+}
+
+///|
+fn describe_error(err : Error) -> String {
+  match err {
+    Failure(s) =>
+      match s.split_once(" FAILED: ") {
+        Some((where_, message)) if where_.contains(".mbt:") =>
+          message.to_owned()
+        _ => s
+      }
+    _ => err.to_string()
+  }
+}
+
+///|
+fn run(args : Array[String]) -> Unit raise {
+  if args.is_empty() || args == ["--help"] || args == ["-h"] {
+    println(usage)
+    return
+  }
+  let tracks = []
+  let photos = []
+  let anchors = []
+  let mut out = ""
+  let mut offset = ""
+  let mut gap = 120
+  let mut i = 0
+  while i < args.length() {
+    let arg = args[i]
+    if arg == "--" {
+      photos.append(args[i + 1:])
+      break
+    }
+    if arg.has_prefix("--") {
+      guard i + 1 < args.length() else { fail("missing value for " + arg) }
+      let val = args[i + 1]
+      match arg {
+        "--track" => tracks.push(val)
+        "--out" => out = val
+        "--offset" => {
+          ignore(timestamp("2000-01-01T00:00:00", fallback=val))
+          offset = val
+        }
+        "--max-gap" => gap = @string.parse_int(val)
+        "--sync" => {
+          guard val.split_once("=") is Some((camera, gps)) else {
+            fail("--sync expects CAMERA=GPS")
+          }
+          anchors.push(
+            (timestamp(camera.to_owned()), timestamp(gps.to_owned())),
+          )
+        }
+        _ => fail("unknown option " + arg)
+      }
+      i += 2
+    } else {
+      photos.push(arg)
+      i += 1
+    }
+  }
+  guard !tracks.is_empty() && !photos.is_empty() && !out.is_empty() && gap > 0 else {
+    fail("supply --track, --out, at least one photo and a positive maximum gap")
+  }
+  if !anchors.is_empty() {
+    ignore(@trail.correct_clock(anchors[0].0, anchors))
+  }
+  let log = read_tracks(tracks)
+  for photo in photos {
+    let status : Json = try {
+      let (camera_time, original) = exposure(photo, offset)
+      let time = @trail.correct_clock(camera_time, anchors)
+      let fix = log.locate(time, max_gap_ms=gap.to_int64() * 1000L)
+      let target = sidecar_path(out, photo)
+      let error = save_sidecar(target, sidecar(fix))
+      guard error.is_empty() else { fail(error) }
+      let fields : Map[String, Json] = {
+        "photo": Json::string(photo),
+        "sidecar": Json::string(target),
+        "utc": Json::string(iso_date(time.to_double())),
+        "lat": Json::number(fix.lat),
+        "lon": Json::number(fix.lon),
+        "status": Json::string("located"),
+      }
+      if original is Some((lat, lon)) && lat.abs() <= 90.0 && lon.abs() <= 180.0 {
+        fields["original_distance_m"] = Json::number(
+          distance_metres(fix, lat, lon),
+        )
+      }
+      Json::object(fields)
+    } catch {
+      e => {
+        exit_status(2)
+        { "photo": photo, "status": "skipped", "reason": describe_error(e) }
+      }
+    }
+    println(status.stringify())
+  }
+}
+
+///|
+fn main {
+  run(@env.args()[2:].to_owned()) catch {
+    e => {
+      stderr(describe_error(e))
+      exit_status(1)
+    }
+  }
+}
