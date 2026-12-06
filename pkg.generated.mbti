@@ -1,0 +1,26 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "xmyd0915/trailstamp"
+
+// Values
+pub fn correct_clock(Int64, Array[(Int64, Int64)]) -> Int64 raise
+
+// Errors
+
+// Types and methods
+#derive(Eq)
+pub(all) struct Fix {
+  ms : Int64
+  lat : Double
+  lon : Double
+  ele : Double?
+}
+
+pub struct TrackLog {
+  // private fields
+}
+pub fn TrackLog::locate(Self, Int64, max_gap_ms~ : Int64) -> Fix raise
+pub fn TrackLog::new(Array[Array[Fix]]) -> Self raise
+
+// Type aliases
+
+// Traits
