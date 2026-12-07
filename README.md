@@ -44,6 +44,8 @@ moon run cmd/main --target js -- --track walk.gpx --out calibrated --offset +08:
 
 ## 输入与输出
 
+Furnace Creek 的三张照片可以由两份不同版本的 GPX 连续定位。输入版本、每张照片的轨迹段和实际坐标见双文件示例。[格式范围与行程复现](docs/compatibility.md)
+
 | 文件 | 使用的字段与行为 |
 | --- | --- |
 | GPX 1.0 / 1.1 | 读取一个或多个文件的 `trk/trkseg/trkpt`。使用带时区的时间、WGS 84 经纬度和可选海拔。按时间在经纬度上做线性插值，跨越 180° 经线时走较短方向。 |
