@@ -11,6 +11,10 @@ license = "MIT"
 
 readme = "README.md"
 
+repository = "https://github.com/xmyd0915/trailstamp"
+
+keywords = [ "geotagging", "gpx", "gps", "jpeg", "exif", "xmp" ]
+
 description = "Locate photographs on GPS tracks using the camera clock and write GPS-tagged JPEG copies or XMP sidecars"
 
 preferred_target = "js"

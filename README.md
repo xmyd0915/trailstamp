@@ -4,9 +4,11 @@
 
 ## 给一组照片定位
 
-在项目目录运行。以下示例使用 MoonBit 1.0.0-rc1 和 Node.js 24。第一次安装依赖需要联网。
+命令行使用 MoonBit 1.0.0-rc1 和 Node.js 24。先取得源码，然后在项目目录运行。第一次安装依赖需要联网。
 
 ```sh
+git clone https://github.com/xmyd0915/trailstamp.git
+cd trailstamp
 moon update
 moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --out located IMG_001.jpg IMG_002.jpg
 ```
@@ -53,7 +55,14 @@ moon run cmd/main --target js -- --track walk.gpx --out calibrated --offset +08:
 
 ## 在自己的 MoonBit 程序中定位
 
-照片索引、旅行日志等程序可以导入 `xmyd0915/trailstamp`。把每个连续的轨迹段作为一组 `Fix` 传给 `TrackLog::new`，再把 UTC 毫秒时间传给 `locate_with_sources`。返回结果包含位置、原始轨迹段在数组中的索引和采样区间。随包示例使用 Furnace Creek 的两个实际 GPS 点，计算中间那张照片的位置。[完整示例](examples/library/main.mbt)
+在自己的项目目录安装定位库，再在所用的 `moon.pkg` 中导入 `"xmyd0915/trailstamp" @trail`。[MoonCakes API 文档](https://mooncakes.io/docs/xmyd0915/trailstamp@0.1.0)
+
+```sh
+moon update
+moon add xmyd0915/trailstamp@0.1.0
+```
+
+照片索引、旅行日志等程序可以把每个连续的轨迹段作为一组 `Fix` 传给 `TrackLog::new`，再把 UTC 毫秒时间传给 `locate_with_sources`。返回结果包含位置、原始轨迹段在数组中的索引和采样区间。随包示例使用 Furnace Creek 的两个实际 GPS 点，计算中间那张照片的位置。[完整示例](examples/library/main.mbt)
 
 ```sh
 moon run examples/library --target wasm-gc
