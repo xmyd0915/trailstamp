@@ -83,3 +83,22 @@ test "matching windows refer to the original segments even after empty segments"
   assert_eq(between.windows[0].from_ms, 10L)
   assert_eq(between.windows[0].to_ms, 20L)
 }
+
+///|
+test "an absent altitude can corroborate a measured fix, in either file order" {
+  let bare : Fix = { ms: 1000L, lat: 36.4, lon: 180.0, ele: None, }
+  let measured = { ..bare, lon: -180.0, ele: Some(-14.4), }
+  for
+    segments in [[[bare], [measured]], [[measured], [bare]], [[bare, measured]]] {
+    let log = TrackLog::new(segments)
+    let result = log.locate_with_sources(1000L, max_gap_ms=1L)
+    assert_eq(result.fix.ele, Some(-14.4))
+    assert_eq(result.fix.lon, -180.0)
+    assert_eq(result.windows.length(), segments.length())
+  }
+  let conflicting = { ..measured, ele: Some(999.0), }
+  let log = TrackLog::new([[measured], [conflicting]])
+  assert_true(
+    (Some(log.locate(1000L, max_gap_ms=1L)) catch { _ => None }) is None,
+  )
+}

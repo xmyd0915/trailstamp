@@ -163,6 +163,12 @@ def check_segments(work, real_track, photo):
         assert [source["file"] for source in row["matches"]] == [str(tracks[1])]
     repeated = locate([continuous, continuous], "corroborated")
     assert len(repeated["matches"]) == 2
+    for i, tracks in enumerate(([continuous, real_track], [real_track, continuous])):
+        label = "same-place-with-elevation-" + str(i)
+        row = locate(tracks, label)
+        assert len(row["matches"]) == 2
+        _, _, height, _ = read_xmp(work / label / (photo.name + ".xmp"))
+        assert abs(height - EXPECTED[photo.name][2]) < 0.00051
     assert "different positions" in locate([continuous, other], "conflict", code=2)["reason"]
     target = work / "no-elevation"
     run("--track", continuous, "--offset", "-08:00", "--out", target, "--format", "jpeg", photo)

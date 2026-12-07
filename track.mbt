@@ -33,6 +33,25 @@ fn valid_time(ms : Int64) -> Bool {
 }
 
 ///|
+fn agree_on_fix(a : Fix, b : Fix) -> Fix? {
+  // Both notations for the antimeridian identify the same point.
+  let lon = if a.lon == b.lon {
+    a.lon
+  } else if (a.lon - b.lon).abs() == 360.0 {
+    -180.0
+  } else {
+    return None
+  }
+  guard a.ms == b.ms && a.lat == b.lat else { return None }
+  let ele = match (a.ele, b.ele) {
+    (Some(x), Some(y)) if x != y => return None
+    (Some(_), _) => a.ele
+    _ => b.ele
+  }
+  Some({ ..a, lon, ele, })
+}
+
+///|
 /// Keep segment boundaries intact. Also accepts logs recorded newest first.
 pub fn TrackLog::new(segments : Array[Array[Fix]]) -> TrackLog raise {
   let checked = []
@@ -59,7 +78,11 @@ pub fn TrackLog::new(segments : Array[Array[Fix]]) -> TrackLog raise {
       }
       if !unique.is_empty() {
         let last = unique[unique.length() - 1]
-        if p == last {
+        if p.ms == last.ms {
+          guard agree_on_fix(last, p) is Some(combined) else {
+            fail("conflicting or unordered times in a GPS segment")
+          }
+          unique[unique.length() - 1] = combined
           continue
         }
         guard p.ms > last.ms else {
@@ -146,10 +169,15 @@ pub fn TrackLog::locate_with_sources(
   for entry in self.segments {
     let (segment, points) = entry
     if segment_fix(points, ms, max_gap_ms) is Some((p, from_ms, to_ms)) {
-      if found is Some(other) && other != p {
-        fail("multiple tracks give different positions at this time")
+      found = match found {
+        None => Some(p)
+        Some(other) =>
+          match agree_on_fix(other, p) {
+            Some(combined) => Some(combined)
+            None =>
+              fail("multiple tracks give different positions at this time")
+          }
       }
-      found = Some(p)
       windows.push({ segment, from_ms, to_ms, })
     }
   }
