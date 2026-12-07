@@ -190,6 +190,47 @@ def check_segments(work, real_track, photo):
     assert {1, 2, 3, 4}.issubset(updated) and {5, 6}.isdisjoint(updated)
 
 
+def check_split_trip(work, real_track, photos):
+    """Replay one real trip as two recorder files and check the provenance of each image."""
+    source = ET.parse(real_track)
+    points = {p.findtext("{*}time"): p for p in source.findall(".//{*}trkpt")}
+
+    def write_gpx(name, version, segments):
+        root = ET.Element("gpx", version=version, creator="TrailStamp field replay",
+                          xmlns="http://www.topografix.com/GPX/" + version.replace(".", "/"))
+        track = ET.SubElement(root, "trk")
+        for times in segments:
+            group = ET.SubElement(track, "trkseg")
+            for clock in times:
+                when = "2008-05-08T" + clock + "Z"
+                original = points[when]
+                point = ET.SubElement(group, "trkpt", lat=original.get("lat"), lon=original.get("lon"))
+                ET.SubElement(point, "ele").text = original.findtext("{*}ele")
+                ET.SubElement(point, "time").text = when
+        path = work / name
+        ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
+        return path
+
+    first = write_gpx("first.gpx", "1.0", [["17:54:00"], ["17:54:25", "17:54:36"]])
+    second = write_gpx("second.gpx", "1.1", [["17:54:40", "17:54:46"]])
+    out = work / "replayed"
+    rows = run("--track", first, "--track", second, "--offset", "-08:00", "--out", out, *photos)
+    assert len(rows) == 3
+    for row, photo, (file, number) in zip(rows, photos, ((first, 2), (first, 2), (second, 1))):
+        match, = row["matches"]
+        assert row["status"] == "located" and match["file"] == str(file) and match["segment"] == number
+        lat, lon, ele, _ = read_xmp(out / (photo.name + ".xmp"))
+        want_lat, want_lon, want_ele, _ = EXPECTED[photo.name]
+        assert abs(lat - want_lat) < 2e-8 and abs(lon - want_lon) < 2e-8 and abs(ele - want_ele) < 0.00051
+    broken = write_gpx("interrupted.gpx", "1.1", [["17:54:40"], ["17:54:46"]])
+    out = work / "interrupted-trip"
+    rows = run("--track", first, "--track", broken, "--offset", "-08:00", "--out", out, *photos, code=2)
+    assert [row["status"] for row in rows] == ["located", "located", "skipped"]
+    assert "coverage" in rows[2]["reason"]
+    assert {p.name for p in out.glob("*.xmp")} == {p.name + ".xmp" for p in photos[:2]}
+    print("Two-file field replay: 3 photos located; after a recorder break, 2 located and 1 skipped.")
+
+
 def check_exiftool(command, track, photos, out, jpeg_out, work, camera_check):
     def exiftool(*args):
         result = subprocess.run([*command, *map(str, args)], check=True, capture_output=True,
@@ -265,6 +306,7 @@ def verify(folder, work, exiftool=None, pixels=False):
     fixed = run("--track", track, "--offset", "-07:00", "--out", work/"synced", *anchors, *photos)
     assert [r["utc"] for r in fixed] == [r["utc"] for r in records]
     check_segments(work, track, photos[0])
+    check_split_trip(work, track, photos)
     jpeg_out = work / "tagged-photos"
     jpeg_args = ["--track", track, "--offset", "-08:00", "--out", jpeg_out, "--format", "jpeg", *photos]
     located = run(*jpeg_args)
