@@ -11,6 +11,6 @@ license = "MIT"
 
 readme = "README.md"
 
-description = "Locate photographs on GPS tracks using the camera clock and write XMP sidecars"
+description = "Locate photographs on GPS tracks using the camera clock and write GPS-tagged JPEG copies or XMP sidecars"
 
 preferred_target = "js"

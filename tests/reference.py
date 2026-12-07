@@ -4,6 +4,7 @@ from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 from urllib.request import Request, urlopen
@@ -47,6 +48,82 @@ def run(*args, code=0):
     return [json.loads(line) for line in proc.stdout.splitlines() if line]
 
 
+def jpeg_parts(data):
+    """Return everything outside the EXIF segment and the raw TIFF block."""
+    assert data[:2] == b"\xff\xd8"
+    pos = 2
+    while data[pos:pos + 1] == b"\xff":
+        start = pos
+        while data[pos] == 255:
+            pos += 1
+        marker = data[pos]
+        if marker in (0xDA, 0xD9):
+            break
+        size = int.from_bytes(data[pos + 1:pos + 3], "big")
+        end = pos + 1 + size
+        if marker == 0xE1 and data[pos + 3:pos + 9] == b"Exif\x00\x00":
+            return data[:start] + data[end:], data[pos + 9:end]
+        pos = end
+    raise AssertionError("Missing JPEG EXIF segment")
+
+
+def add_app1(image, payload):
+    at = 2
+    if image[2:4] == b"\xff\xe0":
+        at += 2 + int.from_bytes(image[4:6], "big")
+    segment = b"\xff\xe1" + (len(payload) + 2).to_bytes(2, "big") + payload
+    return image[:at] + segment + image[at:]
+
+
+def check_camera_metadata(photo, track, work):
+    """Build a little-endian JPEG with a real embedded thumbnail and a fractional exposure."""
+    stream, _ = jpeg_parts(photo.read_bytes())
+    date = b"2008:05:08 09:54:28\x00"
+    zone = b"-08:00\x00"
+
+    def row(tag, kind, count, data):
+        if isinstance(data, int):
+            data = struct.pack("<I", data)
+        return struct.pack("<HHI", tag, kind, count) + data
+
+    def ifd(rows, after=0):
+        return struct.pack("<H", len(rows)) + b"".join(rows) + struct.pack("<I", after)
+
+    root_at = 8
+    exif_at = root_at + 2 + 2 * 12 + 4
+    thumbnail_ifd = exif_at + 2 + 3 * 12 + 4
+    date_at = thumbnail_ifd + 2 + 3 * 12 + 4
+    thumbnail_at = date_at + len(date) + len(zone) + 1
+    root = ifd([row(0x112, 3, 1, 6), row(0x8769, 4, 1, exif_at)], thumbnail_ifd)
+    exif = ifd([row(0x9003, 2, len(date), date_at), row(0x9011, 2, len(zone), date_at + len(date)),
+                row(0x9291, 2, 4, b"125\x00")])
+    thumb = ifd([row(0x103, 3, 1, 6), row(0x201, 4, 1, thumbnail_at), row(0x202, 4, 1, len(stream))])
+    tiff = b"II\x2a\x00" + struct.pack("<I", root_at) + root + exif + thumb + date + zone + b"\x00" + stream
+    camera = work / "camera-le.jpg"
+    camera.write_bytes(add_app1(stream, b"Exif\x00\x00" + tiff))
+    args = ["--track", track, "--out", work / "camera", "--format", "jpeg"]
+    result, = run(*args, camera)
+    assert result["utc"] == "2008-05-08T17:54:28.125Z"
+    copy = Path(result["jpeg"])
+    copy_stream, copy_tiff = jpeg_parts(copy.read_bytes())
+    assert copy_stream == stream and copy_tiff[8:len(tiff)] == tiff[8:]
+    new_root = struct.unpack_from("<I", copy_tiff, 4)[0]
+    root_count = struct.unpack_from("<H", copy_tiff, new_root)[0]
+    assert struct.unpack_from("<I", copy_tiff, new_root + 2 + 12 * root_count)[0] == thumbnail_ifd
+    assert copy_tiff[thumbnail_at:thumbnail_at + len(stream)] == stream
+
+    xmp = b'http://ns.adobe.com/xap/1.0/\x00'
+    xmp += (b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+            b'<rdf:Description xmlns:exif="http://ns.adobe.com/exif/1.0/" exif:GPSLatitude="40,1N"/>'
+            b'</rdf:RDF></x:xmpmeta>')
+    mixed = work / "previous-xmp.jpg"
+    mixed.write_bytes(add_app1(camera.read_bytes(), xmp))
+    skipped, = run(*args, mixed, code=2)
+    assert "embedded XMP" in skipped["reason"] and not (work / "camera" / mixed.name).exists()
+    assert run("--track", track, "--out", work/"xmp-for-mixed", mixed)[0]["status"] == "located"
+    return copy, stream
+
+
 def check_segments(work, real_track, photo):
     namespace = "http://www.topografix.com/GPX/1/1"
 
@@ -87,9 +164,27 @@ def check_segments(work, real_track, photo):
     repeated = locate([continuous, continuous], "corroborated")
     assert len(repeated["matches"]) == 2
     assert "different positions" in locate([continuous, other], "conflict", code=2)["reason"]
+    target = work / "no-elevation"
+    run("--track", continuous, "--offset", "-08:00", "--out", target, "--format", "jpeg", photo)
+
+    def gps_tags(image):
+        _, tiff = jpeg_parts(image.read_bytes())
+        order = "<" if tiff[:2] == b"II" else ">"
+        root, = struct.unpack_from(order + "I", tiff, 4)
+
+        def entries(at):
+            count, = struct.unpack_from(order + "H", tiff, at)
+            rows = tiff[at + 2:at + 2 + count * 12]
+            return {tag: value for tag, _, _, value in struct.iter_unpack(order + "HHII", rows)}
+
+        return entries(entries(root)[0x8825])
+
+    assert {5, 6}.issubset(gps_tags(photo))
+    updated = gps_tags(target / photo.name)
+    assert {1, 2, 3, 4}.issubset(updated) and {5, 6}.isdisjoint(updated)
 
 
-def check_exiftool(command, track, photos, out, work):
+def check_exiftool(command, track, photos, out, jpeg_out, work, camera_check):
     def exiftool(*args):
         result = subprocess.run([*command, *map(str, args)], check=True, capture_output=True,
                                 text=True, encoding="utf-8")
@@ -111,15 +206,23 @@ def check_exiftool(command, track, photos, out, work):
                  "-geotag", track.as_posix(), "-geotime=" + original["DateTimeOriginal"] + "-08:00",
                  photo.as_posix())
         expected = metadata(reference)
-        actual = metadata(out / (photo.name + ".xmp"))
-        for tag, tolerance in (("GPSLatitude", 2e-8), ("GPSLongitude", 2e-8), ("GPSAltitude", 0.00051)):
-            assert abs(actual[tag] - expected[tag]) < tolerance, (photo.name, tag, actual, expected)
-        assert instant(actual["GPSDateTime"]) == instant(expected["GPSDateTime"])
-        assert actual["GPSMapDatum"] == "WGS-84"
-    print("ExifTool", exiftool("-ver").strip(), "independently read all three XMPs and reproduced their locations.")
+        for path in (out / (photo.name + ".xmp"), jpeg_out / photo.name):
+            actual = metadata(path)
+            for tag, tolerance in (("GPSLatitude", 2e-8), ("GPSLongitude", 2e-8), ("GPSAltitude", 0.00051)):
+                assert abs(actual[tag] - expected[tag]) < tolerance, (path.name, tag, actual, expected)
+            assert instant(actual["GPSDateTime"]) == instant(expected["GPSDateTime"])
+            assert actual["GPSMapDatum"] == "WGS-84"
+    camera, thumbnail = camera_check
+    camera_info, = json.loads(exiftool("-json", "-n", "-Orientation", "-ExifByteOrder", "-GPSDateTime", camera.as_posix()))
+    assert camera_info["Orientation"] == 6 and camera_info["ExifByteOrder"] == "II"
+    assert instant(camera_info["GPSDateTime"]).isoformat() == "2008-05-08T17:54:28.125000+00:00"
+    extracted = subprocess.run([*command, "-b", "-ThumbnailImage", camera.as_posix()], check=True, capture_output=True)
+    assert extracted.stdout == thumbnail
+    print("ExifTool", exiftool("-ver").strip(), "reproduced and read all three XMPs and JPEG copies,"
+          " and extracted the little-endian sample's original thumbnail.")
 
 
-def verify(folder, work, exiftool=None):
+def verify(folder, work, exiftool=None, pixels=False):
     def check_originals():
         for name, expected in HASHES.items():
             assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == expected, name
@@ -156,8 +259,35 @@ def verify(folder, work, exiftool=None):
     fixed = run("--track", track, "--offset", "-07:00", "--out", work/"synced", *anchors, *photos)
     assert [r["utc"] for r in fixed] == [r["utc"] for r in records]
     check_segments(work, track, photos[0])
+    jpeg_out = work / "tagged-photos"
+    jpeg_args = ["--track", track, "--offset", "-08:00", "--out", jpeg_out, "--format", "jpeg", *photos]
+    located = run(*jpeg_args)
+    for row, photo in zip(located, photos):
+        target = jpeg_out / photo.name
+        assert row["jpeg"] == str(target) and row["status"] == "located"
+        original_stream, original_tiff = jpeg_parts(photo.read_bytes())
+        copy_stream, copy_tiff = jpeg_parts(target.read_bytes())
+        assert original_stream == copy_stream
+        assert original_tiff[:4] == copy_tiff[:4] and original_tiff[8:] == copy_tiff[8:len(original_tiff)]
+    assert all(row["status"] == "skipped" for row in run(*jpeg_args, code=2))
+    camera_check = check_camera_metadata(photos[0], track, work)
+    if pixels:
+        from PIL import Image
+        for photo in photos:
+            with Image.open(photo) as before, Image.open(jpeg_out / photo.name) as after:
+                assert before.size == after.size and before.mode == after.mode
+                assert before.tobytes() == after.tobytes(), photo.name
+                gps = after.getexif().get_ifd(0x8825)
+                lat, lon, altitude, _ = EXPECTED[photo.name]
+                for ref, value, expected in ((1, 2, lat), (3, 4, lon)):
+                    degrees, minutes, seconds = map(float, gps[value])
+                    sign = -1 if gps[ref] in ("S", "W") else 1
+                    assert abs(sign * (degrees + minutes / 60 + seconds / 3600) - expected) < 2e-8
+                sign = -1 if gps[5] in (1, b"\x01") else 1
+                assert abs(sign * float(gps[6]) - altitude) < 0.00051
+        print("Pillow read all three EXIF locations and decoded identical pixels for every original/copy pair.")
     if exiftool:
-        check_exiftool(exiftool, track, photos, out, work)
+        check_exiftool(exiftool, track, photos, out, jpeg_out, work, camera_check)
     check_originals()
     print("3 real JPEGs located. XMP matches reference values. Time offset, calibration, multi-file GPX,"
           " segment breaks, conflicting tracks and original SHA-256 checks passed.")
@@ -166,6 +296,7 @@ def verify(folder, work, exiftool=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--samples", type=Path, help="use previously downloaded upstream inputs")
+    parser.add_argument("--pixels", action="store_true", help="also compare decoded image pixels with Pillow")
     parser.add_argument("--exiftool", nargs="+", metavar="COMMAND",
                         help="also recompute coordinates with a local ExifTool, e.g. --exiftool exiftool")
     args = parser.parse_args()
@@ -179,4 +310,4 @@ if __name__ == "__main__":
             for name in HASHES:
                 with urlopen(Request(UPSTREAM + name, headers={"User-Agent":"TrailStamp reference test"}), timeout=30) as reply:
                     (folder/name).write_bytes(reply.read())
-        verify(folder, work, args.exiftool)
+        verify(folder, work, args.exiftool, pixels=args.pixels)

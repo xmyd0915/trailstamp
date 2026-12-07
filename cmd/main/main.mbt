@@ -4,7 +4,8 @@ let usage =
   #|  trailstamp --track FILE.gpx [--track FILE.gpx] --out DIR [--offset -08:00] PHOTO.jpg ...
   #|  --sync CAMERA=GPS    one or two paired ISO timestamps, each with a UTC offset
   #|  --max-gap SECONDS   largest interval to interpolate within a segment (default 120)
-  #|Each successful photo gets a new PHOTO.jpg.xmp file. Each photo also produces a JSON status line.
+  #|  --format xmp|jpeg   write a PHOTO.jpg.xmp sidecar (default) or a new GPS-tagged JPEG
+  #|Use a separate output folder for JPEG copies. Each photo produces one JSON status line.
 
 ///|
 priv struct SegmentSource {
@@ -89,12 +90,10 @@ fn exif_text(meta : @meta.TiffBlock, tag : Int32) -> String? {
 
 ///|
 fn exposure(
-  path : String,
+  data : Bytes,
   fallback : String,
 ) -> (Int64, (Double, Double)?) raise {
-  guard @meta.jpeg_decode(load(path)) is Some(meta) else {
-    fail("JPEG has no EXIF")
-  }
+  guard @meta.jpeg_decode(data) is Some(meta) else { fail("JPEG has no EXIF") }
   guard meta.date_time_original() is Some(date) else {
     fail("missing EXIF DateTimeOriginal")
   }
@@ -183,6 +182,7 @@ fn run(args : Array[String]) -> Unit raise {
   let anchors = []
   let mut out = ""
   let mut offset = ""
+  let mut jpeg = false
   let mut gap = 120
   let mut i = 0
   while i < args.length() {
@@ -197,6 +197,12 @@ fn run(args : Array[String]) -> Unit raise {
       match arg {
         "--track" => tracks.push(val)
         "--out" => out = val
+        "--format" =>
+          match val {
+            "jpeg" => jpeg = true
+            "xmp" => jpeg = false
+            _ => fail("--format expects xmp or jpeg")
+          }
         "--offset" => {
           ignore(timestamp("2000-01-01T00:00:00", fallback=val))
           offset = val
@@ -227,25 +233,31 @@ fn run(args : Array[String]) -> Unit raise {
   let (log, sources) = read_tracks(tracks)
   for photo in photos {
     let status : Json = try {
-      let (camera_time, original) = exposure(photo, offset)
+      let data = load(photo)
+      let (camera_time, original) = exposure(data, offset)
       let time = @trail.correct_clock(camera_time, anchors)
       let found = log.locate_with_sources(
         time,
         max_gap_ms=gap.to_int64() * 1000L,
       )
       let fix = found.fix
-      let target = sidecar_path(out, photo)
-      let error = save_sidecar(target, sidecar(fix))
+      let target = output_path(out, photo, if jpeg { "" } else { ".xmp" })
+      let content = if jpeg {
+        tagged_jpeg(data, fix)
+      } else {
+        @utf8.encode(sidecar(fix))
+      }
+      let error = save_output(target, content)
       guard error.is_empty() else { fail(error) }
       let fields : Map[String, Json] = {
         "photo": Json::string(photo),
-        "sidecar": Json::string(target),
         "utc": Json::string(iso_date(time.to_double())),
         "lat": Json::number(fix.lat),
         "lon": Json::number(fix.lon),
         "matches": describe_match(found, sources),
         "status": Json::string("located"),
       }
+      fields[if jpeg { "jpeg" } else { "sidecar" }] = Json::string(target)
       if original is Some((lat, lon)) && lat.abs() <= 90.0 && lon.abs() <= 180.0 {
         fields["original_distance_m"] = Json::number(
           distance_metres(fix, lat, lon),

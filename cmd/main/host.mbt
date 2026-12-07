@@ -45,12 +45,16 @@ extern "js" fn iso_date(ms : Double) -> String =
   #| ms => new Date(ms).toISOString()
 
 ///|
-extern "js" fn sidecar_path(dir : String, photo : String) -> String =
-  #| (dir, photo) => { const p = process.getBuiltinModule('path'); return p.join(dir, p.basename(photo) + '.xmp'); }
+extern "js" fn output_path(
+  dir : String,
+  photo : String,
+  suffix : String,
+) -> String =
+  #| (dir, photo, suffix) => { const p = process.getBuiltinModule('path'); return p.join(dir, p.basename(photo) + suffix); }
 
 ///|
-/// Publish a complete sidecar with exclusive creation even for concurrent invocations.
-extern "js" fn save_sidecar(target : String, content : String) -> String =
+/// Publish each output with exclusive creation even for concurrent invocations.
+extern "js" fn save_output(target : String, content : Bytes) -> String =
   #| (target, content) => {
   #|   const fs = process.getBuiltinModule('fs'), path = process.getBuiltinModule('path');
   #|   let staging;
@@ -58,7 +62,7 @@ extern "js" fn save_sidecar(target : String, content : String) -> String =
   #|     const dir = path.dirname(target);
   #|     fs.mkdirSync(dir, {recursive:true});
   #|     staging = fs.mkdtempSync(path.join(dir, '.trailstamp-'));
-  #|     const tmp = path.join(staging, 'sidecar');
+  #|     const tmp = path.join(staging, 'output');
   #|     fs.writeFileSync(tmp, content, {flag:'wx'});
   #|     try { fs.linkSync(tmp, target); }
   #|     catch (err) {
@@ -66,10 +70,10 @@ extern "js" fn save_sidecar(target : String, content : String) -> String =
   #|       fs.copyFileSync(tmp, target, fs.constants.COPYFILE_EXCL);
   #|     }
   #|     return '';
-  #|   } catch (err) { return err.message; }
+  #|   } catch (err) { return err.code === 'EEXIST' ? 'output already exists: ' + target : err.message; }
   #|   finally {
   #|     if (staging) {
-  #|       fs.rmSync(path.join(staging, 'sidecar'), {force:true});
+  #|       fs.rmSync(path.join(staging, 'output'), {force:true});
   #|       fs.rmdirSync(staging);
   #|     }
   #|   }

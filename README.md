@@ -1,6 +1,6 @@
 # TrailStamp
 
-相机拍照，手机或手表记录路线。把 JPEG 和当天的 GPX 交给 TrailStamp，它会按拍摄时刻查找位置，为每张匹配的照片写一份 XMP，并列出定位用到的轨迹文件、轨迹段和前后两个 GPS 时刻。照片和轨迹都在本机处理。
+相机拍照，手机或手表记录路线。把 JPEG 和当天的 GPX 交给 TrailStamp，它会按拍摄时刻查找位置，生成带经纬度的 JPEG 副本或 XMP 伴随文件，并列出定位用到的轨迹文件、轨迹段和前后两个 GPS 时刻。照片和轨迹都在本机处理。
 
 ## 给一组照片定位
 
@@ -14,6 +14,17 @@ moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --out located 
 成功时会得到 `located/IMG_001.jpg.xmp` 和 `located/IMG_002.jpg.xmp`。若想在原图旁边创建同名伴随文件，把 `--out` 指向照片所在目录。已有的输出会被跳过。照片自带拍摄时区时优先采用；旧相机缺少这个字段时，`--offset` 填拍照时相机所用的 UTC 偏移。
 
 每张照片输出一行 JSON。成功记录里的 `matches` 给出轨迹文件、从 1 开始计数的轨迹及分段编号、用于计算的起止 UTC 时间。两个时刻相同时，照片恰好落在一次 GPS 采样上。照片已有 GPS 时，`original_distance_m` 表示原坐标与轨迹推算坐标之间的水平距离，单位为米。跳过的照片带有 `reason`。退出码 0 表示全部成功，2 表示有照片被跳过，1 表示参数或轨迹文件出错。
+
+## 交付带定位的照片
+
+把输出格式设为 `jpeg`，为副本选一个新目录。生成的 `tagged/IMG_001.jpg` 自带标准 Exif GPS 字段，可以作为一张普通照片交付给读取 GPS 的相册。该命令只需 MoonBit 和 Node.js。查看器里仍然能读到原拍摄日期，JPEG 图像数据按字节复制。
+
+```sh
+moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --out tagged --format jpeg IMG_001.jpg IMG_002.jpg
+exiftool -n -GPSLatitude -GPSLongitude -GPSAltitude -GPSDateTime tagged/IMG_001.jpg
+```
+
+JPEG 模式沿用原 Exif 的字节序，保留相机厂商信息与缩略图的偏移。轨迹缺少海拔时，副本中会清除旧 GPS 海拔。若原图的内嵌 XMP 也记录了坐标，或含分块的扩展 XMP，程序会提示使用默认的 XMP 伴随文件，以免在同一张照片中留下两套定位。
 
 ## 两份轨迹与相机对时
 
@@ -36,8 +47,9 @@ moon run cmd/main --target js -- --track walk.gpx --out calibrated --offset +08:
 | GPX 1.0 / 1.1 | 读取一个或多个文件的 `trk/trkseg/trkpt`。使用带时区的时间、WGS 84 经纬度和可选海拔。按时间在经纬度上做线性插值，跨越 180° 经线时走较短方向。 |
 | 带 Exif 的 JPEG | 读取 `DateTimeOriginal`、可选的 `SubSecTimeOriginal`、`OffsetTimeOriginal` 和已有 GPS 坐标。定位时间精确到毫秒。 |
 | XMP | 使用 Adobe Exif 命名空间写 WGS 84 经纬度和 UTC 时间。两个端点均有海拔时写入海拔与正负方向。 |
+| JPEG 副本 | 更新 Exif GPS IFD 中的版本、经纬度与半球、可选海拔与方向、UTC 日期与时间、坐标基准。接受大端序和小端序 Exif。 |
 
-轨迹解析使用 moongpx，照片元数据读取使用 moonmeta。坐标计算、断段和冲突判断、相机对时及 XMP 输出由 TrailStamp 实现。[GPX 1.1 规范](https://www.topografix.com/GPX/1/1/) · [CIPA Exif 3.1 与 XMP 映射标准](https://www.cipa.jp/e/std/std-sec.html) · [Adobe XMP Exif 属性](https://developer.adobe.com/xmp/docs/xmp-namespaces/exif/)
+轨迹解析使用 moongpx，照片元数据读取、TIFF 字段编码及 JPEG 段替换使用 moonmeta。坐标计算、断段和冲突判断、相机对时、XMP 输出以及保留相机原始偏移的 GPS 目录更新由 TrailStamp 实现。[GPX 1.1 规范](https://www.topografix.com/GPX/1/1/) · [CIPA Exif 3.1 与 XMP 映射标准](https://www.cipa.jp/e/std/std-sec.html) · [Adobe XMP Exif 属性](https://developer.adobe.com/xmp/docs/xmp-namespaces/exif/)
 
 ## 用真实照片复核
 
@@ -46,10 +58,10 @@ Exiv2 提供了美国 Furnace Creek 同一次行程的三张 JPEG 和一份 GPX 
 ```sh
 moon test --target js
 python tests/reference.py
-python tests/reference.py --exiftool exiftool
+python tests/reference.py --pixels --exiftool exiftool
 ```
 
-第一条 Python 命令获取样本、校验 SHA-256，运行定位与断轨、时区和冲突用例。已有样本可加 `--samples 目录` 离线运行。第二条还会使用本机的 ExifTool 从原轨迹独立重算，并与实际写出的文件比较。也可以单独读回一张照片的结果。
+第一条 Python 命令获取样本、校验 SHA-256，运行定位与断轨、时区和冲突用例。已有样本可加 `--samples 目录` 离线运行。第二条使用另行安装的 Pillow 比较每张原图和副本的解码像素，再用 ExifTool 从原轨迹独立重算、读取两种输出，并从带小端序 Exif 的样例中取回原缩略图。也可以单独读回一张照片的结果。
 
 ```sh
 exiftool -n -GPSLatitude -GPSLongitude -GPSAltitude -GPSDateTime located/IMG_001.jpg.xmp
