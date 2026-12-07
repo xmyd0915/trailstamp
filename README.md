@@ -51,6 +51,17 @@ moon run cmd/main --target js -- --track walk.gpx --out calibrated --offset +08:
 
 轨迹解析使用 moongpx，照片元数据读取、TIFF 字段编码及 JPEG 段替换使用 moonmeta。坐标计算、断段和冲突判断、相机对时、XMP 输出以及保留相机原始偏移的 GPS 目录更新由 TrailStamp 实现。[GPX 1.1 规范](https://www.topografix.com/GPX/1/1/) · [CIPA Exif 3.1 与 XMP 映射标准](https://www.cipa.jp/e/std/std-sec.html) · [Adobe XMP Exif 属性](https://developer.adobe.com/xmp/docs/xmp-namespaces/exif/)
 
+## 在自己的 MoonBit 程序中定位
+
+照片索引、旅行日志等程序可以导入 `xmyd0915/trailstamp`。把每个连续的轨迹段作为一组 `Fix` 传给 `TrackLog::new`，再把 UTC 毫秒时间传给 `locate_with_sources`。返回结果包含位置、原始轨迹段在数组中的索引和采样区间。随包示例使用 Furnace Creek 的两个实际 GPS 点，计算中间那张照片的位置。[完整示例](examples/library/main.mbt)
+
+```sh
+moon run examples/library --target wasm-gc
+python tests/package_consumer.py
+```
+
+第二条命令打出 MoonCakes 格式的源码包，再从独立的 JS 和 Wasm GC 项目导入包内的定位库。
+
 ## 用真实照片复核
 
 Exiv2 提供了美国 Furnace Creek 同一次行程的三张 JPEG 和一份 GPX 1.0。第一张拍摄于 2008-05-08 17:54:28 UTC，前后两个采样点相隔 11 秒。写出的坐标约为 36.44857533° N、116.85524490° W，海拔 −14.414 米。相机使用 UTC−08:00；改成 UTC−07:00 后，三张照片都落在无轨迹覆盖的时段。[固定版本的实拍照片和轨迹](https://github.com/Exiv2/exiv2/tree/95e9f03b7ffb95083900a0e19c9bfbb64d4ca29e/test/data)

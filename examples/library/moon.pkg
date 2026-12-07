@@ -1,0 +1,5 @@
+import {
+  "xmyd0915/trailstamp" @trail,
+}
+
+pkgtype(kind: "executable")
