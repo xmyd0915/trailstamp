@@ -10,7 +10,21 @@ pub(all) struct Fix {
 
 ///|
 pub struct TrackLog {
-  priv segments : Array[Array[Fix]]
+  priv segments : Array[(Int32, Array[Fix])]
+}
+
+///|
+/// Endpoints used for a match. segment indexes the input array passed to TrackLog::new.
+pub(all) struct FixWindow {
+  segment : Int32
+  from_ms : Int64
+  to_ms : Int64
+}
+
+///|
+pub(all) struct TrackMatch {
+  fix : Fix
+  windows : Array[FixWindow]
 }
 
 ///|
@@ -22,7 +36,7 @@ fn valid_time(ms : Int64) -> Bool {
 /// Keep segment boundaries intact. Also accepts logs recorded newest first.
 pub fn TrackLog::new(segments : Array[Array[Fix]]) -> TrackLog raise {
   let checked = []
-  for input in segments {
+  for index, input in segments {
     if input.is_empty() {
       continue
     }
@@ -54,14 +68,18 @@ pub fn TrackLog::new(segments : Array[Array[Fix]]) -> TrackLog raise {
       }
       unique.push(p)
     }
-    checked.push(unique)
+    checked.push((index, unique))
   }
   guard !checked.is_empty() else { fail("track has no timed fixes") }
   { segments: checked, }
 }
 
 ///|
-fn segment_fix(points : Array[Fix], ms : Int64, gap : Int64) -> Fix? {
+fn segment_fix(
+  points : Array[Fix],
+  ms : Int64,
+  gap : Int64,
+) -> (Fix, Int64, Int64)? {
   if ms < points[0].ms || ms > points[points.length() - 1].ms {
     return None
   }
@@ -77,7 +95,7 @@ fn segment_fix(points : Array[Fix], ms : Int64, gap : Int64) -> Fix? {
   }
   let b = points[low]
   if b.ms == ms {
-    return Some(b)
+    return Some((b, b.ms, b.ms))
   }
   let a = points[low - 1]
   if b.ms - a.ms > gap {
@@ -102,7 +120,7 @@ fn segment_fix(points : Array[Fix], ms : Int64, gap : Int64) -> Fix? {
     (Some(x), Some(y)) => Some(x + f * (y - x))
     _ => None
   }
-  Some({ ms, lat: a.lat + f * (b.lat - a.lat), lon, ele, })
+  Some(({ ms, lat: a.lat + f * (b.lat - a.lat), lon, ele, }, a.ms, b.ms))
 }
 
 ///|
@@ -112,20 +130,33 @@ pub fn TrackLog::locate(
   ms : Int64,
   max_gap_ms~ : Int64,
 ) -> Fix raise {
+  self.locate_with_sources(ms, max_gap_ms~).fix
+}
+
+///|
+/// Return the bounding fixes for each segment that agrees on the exposure's location.
+pub fn TrackLog::locate_with_sources(
+  self : TrackLog,
+  ms : Int64,
+  max_gap_ms~ : Int64,
+) -> TrackMatch raise {
   guard max_gap_ms > 0L else { fail("maximum gap must be positive") }
   let mut found : Fix? = None
-  for segment in self.segments {
-    if segment_fix(segment, ms, max_gap_ms) is Some(p) {
+  let windows = []
+  for entry in self.segments {
+    let (segment, points) = entry
+    if segment_fix(points, ms, max_gap_ms) is Some((p, from_ms, to_ms)) {
       if found is Some(other) && other != p {
         fail("multiple tracks give different positions at this time")
       }
       found = Some(p)
+      windows.push({ segment, from_ms, to_ms, })
     }
   }
   guard found is Some(p) else {
     fail("no track coverage within the allowed gap")
   }
-  p
+  { fix: p, windows, }
 }
 
 ///|

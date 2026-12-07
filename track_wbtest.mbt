@@ -68,3 +68,18 @@ test "conflicting fixes at one instant and out-of-order fixes are rejected" {
     (Some(TrackLog::new([[first, later, between]])) catch { _ => None }) is None,
   )
 }
+
+///|
+test "matching windows refer to the original segments even after empty segments" {
+  let a : Fix = { ms: 10L, lat: 1.0, lon: 2.0, ele: None, }
+  let b = { ..a, ms: 20L, }
+  let log = TrackLog::new([[], [b, a], [a]])
+  let exact = log.locate_with_sources(10L, max_gap_ms=1L)
+  assert_eq(exact.windows.length(), 2)
+  assert_eq(exact.windows[0].segment, 1)
+  assert_eq(exact.windows[1].segment, 2)
+  assert_eq(exact.windows[0].from_ms, exact.windows[0].to_ms)
+  let between = log.locate_with_sources(15L, max_gap_ms=10L)
+  assert_eq(between.windows[0].from_ms, 10L)
+  assert_eq(between.windows[0].to_ms, 20L)
+}

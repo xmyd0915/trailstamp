@@ -7,15 +7,30 @@ let usage =
   #|Each successful photo gets a new PHOTO.jpg.xmp file. Each photo also produces a JSON status line.
 
 ///|
-fn read_tracks(paths : Array[String]) -> @trail.TrackLog raise {
+priv struct SegmentSource {
+  file : String
+  track : Int32
+  segment : Int32
+}
+
+///|
+fn read_tracks(
+  paths : Array[String],
+) -> (@trail.TrackLog, Array[SegmentSource]) raise {
   let segments = []
+  let sources = []
   for path in paths {
     let document = match @gpx.parse_gpx_any(@utf8.decode(load(path))) {
       Ok(value) => value
       Err(errors) => fail(path + ": " + @gpx.format_diagnostics(errors))
     }
-    for track in document.tracks {
-      for segment in track.segments {
+    for track_index, track in document.tracks {
+      for segment_index, segment in track.segments {
+        let source : SegmentSource = {
+          file: path,
+          track: track_index + 1,
+          segment: segment_index + 1,
+        }
         let mut run : Array[@trail.Fix] = []
         for pt in segment.points {
           match pt.time {
@@ -29,6 +44,7 @@ fn read_tracks(paths : Array[String]) -> @trail.TrackLog raise {
             None => {
               if !run.is_empty() {
                 segments.push(run)
+                sources.push(source)
               }
               run = []
             }
@@ -36,11 +52,31 @@ fn read_tracks(paths : Array[String]) -> @trail.TrackLog raise {
         }
         if !run.is_empty() {
           segments.push(run)
+          sources.push(source)
         }
       }
     }
   }
-  @trail.TrackLog::new(segments)
+  (@trail.TrackLog::new(segments), sources)
+}
+
+///|
+fn describe_match(
+  found : @trail.TrackMatch,
+  sources : Array[SegmentSource],
+) -> Json {
+  let windows : Array[Json] = []
+  for window in found.windows {
+    let source = sources[window.segment]
+    windows.push({
+      "file": source.file,
+      "track": source.track,
+      "segment": source.segment,
+      "from_utc": iso_date(window.from_ms.to_double()),
+      "to_utc": iso_date(window.to_ms.to_double()),
+    })
+  }
+  Json::array(windows)
 }
 
 ///|
@@ -188,12 +224,16 @@ fn run(args : Array[String]) -> Unit raise {
   if !anchors.is_empty() {
     ignore(@trail.correct_clock(anchors[0].0, anchors))
   }
-  let log = read_tracks(tracks)
+  let (log, sources) = read_tracks(tracks)
   for photo in photos {
     let status : Json = try {
       let (camera_time, original) = exposure(photo, offset)
       let time = @trail.correct_clock(camera_time, anchors)
-      let fix = log.locate(time, max_gap_ms=gap.to_int64() * 1000L)
+      let found = log.locate_with_sources(
+        time,
+        max_gap_ms=gap.to_int64() * 1000L,
+      )
+      let fix = found.fix
       let target = sidecar_path(out, photo)
       let error = save_sidecar(target, sidecar(fix))
       guard error.is_empty() else { fail(error) }
@@ -203,6 +243,7 @@ fn run(args : Array[String]) -> Unit raise {
         "utc": Json::string(iso_date(time.to_double())),
         "lat": Json::number(fix.lat),
         "lon": Json::number(fix.lon),
+        "matches": describe_match(found, sources),
         "status": Json::string("located"),
       }
       if original is Some((lat, lon)) && lat.abs() <= 90.0 && lon.abs() <= 180.0 {

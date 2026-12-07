@@ -83,6 +83,9 @@ def check_segments(work, real_track, photo):
     for tracks, label in (([split, continuous], "two-v11"), ([split, real_track], "v10-and-v11")):
         row = locate(tracks, label)
         assert row["status"] == "located" and abs(row["lat"] - EXPECTED[photo.name][0]) < 2e-8
+        assert [source["file"] for source in row["matches"]] == [str(tracks[1])]
+    repeated = locate([continuous, continuous], "corroborated")
+    assert len(repeated["matches"]) == 2
     assert "different positions" in locate([continuous, other], "conflict", code=2)["reason"]
 
 
@@ -134,6 +137,11 @@ def verify(folder, work, exiftool=None):
         lat, lon, height, clock = EXPECTED[photo.name]
         assert abs(a-lat) < 2e-8 and abs(b-lon) < 2e-8 and abs(h-height) < 0.00051
         assert when == row["utc"] == "2008-05-08T" + clock + ".000Z"
+    first, = records[0]["matches"]
+    assert first == {
+        "file": str(track), "track": 1, "segment": 1,
+        "from_utc": "2008-05-08T17:54:25.000Z", "to_utc": "2008-05-08T17:54:36.000Z",
+    }
     assert 34 < records[0]["original_distance_m"] < 36
     assert all("original_distance_m" not in rec for rec in records[1:])
     original_sidecars = {p: p.read_bytes() for p in out.iterdir()}

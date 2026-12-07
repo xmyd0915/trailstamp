@@ -15,11 +15,23 @@ pub(all) struct Fix {
   ele : Double?
 }
 
+pub(all) struct FixWindow {
+  segment : Int32
+  from_ms : Int64
+  to_ms : Int64
+}
+
 pub struct TrackLog {
   // private fields
 }
 pub fn TrackLog::locate(Self, Int64, max_gap_ms~ : Int64) -> Fix raise
+pub fn TrackLog::locate_with_sources(Self, Int64, max_gap_ms~ : Int64) -> TrackMatch raise
 pub fn TrackLog::new(Array[Array[Fix]]) -> Self raise
+
+pub(all) struct TrackMatch {
+  fix : Fix
+  windows : Array[FixWindow]
+}
 
 // Type aliases
 
