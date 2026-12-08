@@ -27,6 +27,16 @@ moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --photos photo
 
 完成后用浏览器打开 `tagged/index.html`。结果页包含缩略图、坐标、UTC 拍摄时刻与轨迹来源，可以筛选待处理照片、搜索文件名或错误原因，并打开定位副本。页面在本机使用，照片链接相对于报告保存位置。一起移动照片目录和报告时，同一目录树内的链接继续有效。另存报告请给一个新文件名。
 
+## 先预览定位结果
+
+加上 `--dry-run`，先核对相机时区、定位坐标、轨迹来源和计划保存的路径。预览会完整检查照片读写格式和已存在的输出，但不会生成 JPEG 或 XMP，也不会为这些照片创建目录。可以另外指定一个 HTML 报告，浏览原图和预期位置。
+
+```sh
+moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --photos photos --out tagged --format jpeg --dry-run --report preview.html
+```
+
+预览中的成功记录标为 `planned`，输出位置写在 `planned_jpeg` 或 `planned_sidecar` 中；页面显示“可定位”和计划路径。确认后去掉 `--dry-run`，并给报告换一个新文件名，再运行一次写出成品。重复的目标路径、已有输出和无法定位的照片都会列出原因。
+
 ## 交付带定位的照片
 
 把输出格式设为 `jpeg`，为副本选一个新目录。生成的 `tagged/IMG_001.jpg` 自带标准 Exif GPS 字段，可以作为一张普通照片交付给读取 GPS 的相册。该命令只需 MoonBit 和 Node.js。查看器里仍然能读到原拍摄日期，JPEG 图像数据按字节复制。

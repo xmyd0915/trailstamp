@@ -66,20 +66,24 @@ extern "js" fn report_link(report : String, photo : String) -> String =
   #| }
 
 ///|
-extern "js" fn new_report_path(report : String) -> String =
-  #| report => {
+extern "js" fn new_output_path(target : String) -> String =
+  #| target => {
   #|   const fs = process.getBuiltinModule('fs');
-  #|   try { fs.lstatSync(report); return 'report already exists: ' + report; }
+  #|   try { fs.lstatSync(target); return 'output already exists: ' + target; }
   #|   catch (err) { return err.code === 'ENOENT' ? '' : err.message; }
   #| }
 
 ///|
-extern "js" fn same_path(a : String, b : String) -> Bool =
-  #| (a,b) => {
-  #|   const path = process.getBuiltinModule('path');
-  #|   a = path.resolve(a); b = path.resolve(b);
-  #|   return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+extern "js" fn output_key(target : String) -> String =
+  #| target => {
+  #|   const full = process.getBuiltinModule('path').resolve(target);
+  #|   return process.platform === 'win32' ? full.toLowerCase() : full;
   #| }
+
+///|
+fn same_path(a : String, b : String) -> Bool {
+  output_key(a) == output_key(b)
+}
 
 ///|
 extern "js" fn scan_photos(

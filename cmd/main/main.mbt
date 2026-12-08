@@ -7,6 +7,7 @@ let usage =
   #|  --format xmp|jpeg   write a PHOTO.jpg.xmp sidecar (default) or a new GPS-tagged JPEG
   #|  --photos DIR        process JPEGs in this directory and its subdirectories
   #|  --report FILE.html  write an offline photo gallery with locations and skipped files
+  #|  --dry-run           preview locations and destinations without writing JPEGs or XMPs
   #|Use a separate output folder for JPEG copies. Each photo produces one JSON status line.
 
 ///|
@@ -193,10 +194,16 @@ fn run(args : Array[String]) -> Unit raise {
   let mut out = ""
   let mut offset = ""
   let mut jpeg = false
+  let mut preview = false
   let mut gap = 120
   let mut i = 0
   while i < args.length() {
     let arg = args[i]
+    if arg == "--dry-run" {
+      preview = true
+      i += 1
+      continue
+    }
     if arg == "--" {
       for path in args[i + 1:] {
         photos.push({ path, relative: basename(path), })
@@ -264,7 +271,7 @@ fn run(args : Array[String]) -> Unit raise {
   }
   let (log, sources) = read_tracks(tracks)
   if !report.is_empty() {
-    let error = new_report_path(report)
+    let error = new_output_path(report)
     guard error.is_empty() else { fail(error) }
     for photo in photos {
       let output = output_path(
@@ -282,6 +289,7 @@ fn run(args : Array[String]) -> Unit raise {
     }
   }
   let results = []
+  let reserved : Map[String, Bool] = Map([])
   for input in photos {
     let photo = input.path
     let status : Json = try {
@@ -307,7 +315,19 @@ fn run(args : Array[String]) -> Unit raise {
       } else {
         @utf8.encode(sidecar(fix))
       }
-      let error = save_output(target, content)
+      let error = if preview {
+        let key = output_key(target)
+        guard reserved.get(key) is None else {
+          fail("another photo already plans this output: " + target)
+        }
+        let error = new_output_path(target)
+        if error.is_empty() {
+          reserved[key] = true
+        }
+        error
+      } else {
+        save_output(target, content)
+      }
       guard error.is_empty() else { fail(error) }
       let fields : Map[String, Json] = {
         "photo": Json::string(photo),
@@ -316,9 +336,12 @@ fn run(args : Array[String]) -> Unit raise {
         "lat": Json::number(fix.lat),
         "lon": Json::number(fix.lon),
         "matches": describe_match(found, sources),
-        "status": Json::string("located"),
+        "status": Json::string(if preview { "planned" } else { "located" }),
       }
-      fields[if jpeg { "jpeg" } else { "sidecar" }] = Json::string(target)
+      let output_field = if jpeg { "jpeg" } else { "sidecar" }
+      fields[if preview { "planned_" + output_field } else { output_field }] = Json::string(
+        target,
+      )
       if original is Some((lat, lon)) && lat.abs() <= 90.0 && lon.abs() <= 180.0 {
         fields["original_distance_m"] = Json::number(
           distance_metres(fix, lat, lon),
@@ -344,7 +367,7 @@ fn run(args : Array[String]) -> Unit raise {
   if !report.is_empty() {
     let error = save_output(
       report,
-      @utf8.encode(render_report(results, report)),
+      @utf8.encode(render_report(results, report, preview~)),
     )
     guard error.is_empty() else { fail("saving report failed: " + error) }
   }

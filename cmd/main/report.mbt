@@ -43,14 +43,19 @@ fn decimal_field(row : Json, name : String, scale : Double) -> String {
 }
 
 ///|
-fn render_report(rows : Array[Json], report : String) -> String {
+fn render_report(
+  rows : Array[Json],
+  report : String,
+  preview~ : Bool = false,
+) -> String {
   let mut located = 0
   let table = StringBuilder()
   for row in rows {
     let source = text_field(row, "photo")
     let label = text_field(row, "relative")
-    let ok = text_field(row, "status") == "located"
-    let state = if ok { "located" } else { "skipped" }
+    let state = text_field(row, "status")
+    let planned = state == "planned"
+    let ok = state == "located" || planned
     table.write_string("<tr data-status=\"" + state + "\"><td class=\"photo\">")
     if ok {
       located += 1
@@ -71,7 +76,15 @@ fn render_report(rows : Array[Json], report : String) -> String {
       anchor(report, source, label) +
       "</strong>",
     )
-    if ok {
+    if planned {
+      let jpeg = text_field(row, "planned_jpeg")
+      let target = if jpeg.is_empty() {
+        text_field(row, "planned_sidecar")
+      } else {
+        jpeg
+      }
+      table.write_string("<small>计划输出：" + html(target) + "</small>")
+    } else if ok {
       let jpeg = text_field(row, "jpeg")
       let (target, caption) = if jpeg.is_empty() {
         (text_field(row, "sidecar"), "打开 XMP")
@@ -83,7 +96,9 @@ fn render_report(rows : Array[Json], report : String) -> String {
     table.write_string("</div></td>")
     if ok {
       table.write_string(
-        "<td><span class=\"status located\">已定位</span><time>" +
+        "<td><span class=\"status located\">" +
+        (if planned { "可定位" } else { "已定位" }) +
+        "</span><time>" +
         html(text_field(row, "utc")) +
         "</time></td>",
       )
@@ -135,11 +150,22 @@ fn render_report(rows : Array[Json], report : String) -> String {
   }
   let total = rows.length()
   let skipped = total - located
-  report_head +
-  "<header><p class=\"product\">TrailStamp</p><h1>照片定位结果</h1><p class=\"summary\">" +
-  "\{total} 张照片 · \{located} 张已定位 · \{skipped} 张待处理</p></header>" +
+  let title = if preview { "照片定位预览" } else { "照片定位结果" }
+  let caption = if preview { "可定位" } else { "已定位" }
+  let success_filter = if preview { "planned" } else { "located" }
+  report_head.replace(old="照片定位结果", new=title) +
+  "<header><p class=\"product\">TrailStamp</p><h1>" +
+  title +
+  "</h1><p class=\"summary\">" +
+  "\{total} 张照片 · \{located} 张\{caption} · \{skipped} 张待处理</p>" +
+  (if preview {
+    "<p class=\"summary\">预览结果，尚未写出照片或 XMP。</p>"
+  } else {
+    ""
+  }) +
+  "</header>" +
   "<nav aria-label=\"筛选照片\"><div class=\"filters\"><button data-filter=\"all\" aria-pressed=\"true\">全部 \{total}</button>" +
-  "<button data-filter=\"located\" aria-pressed=\"false\">已定位 \{located}</button>" +
+  "<button data-filter=\"\{success_filter}\" aria-pressed=\"false\">\{caption} \{located}</button>" +
   "<button data-filter=\"skipped\" aria-pressed=\"false\">待处理 \{skipped}</button></div>" +
   "<label>搜索<input id=\"search\" type=\"search\" placeholder=\"文件名或原因\"></label></nav>" +
   "<main><div class=\"table-scroll\"><table><thead><tr><th>照片</th><th>状态与拍摄时刻 · UTC</th><th>纬度 / 经度 · WGS 84</th><th>定位依据 · UTC</th></tr></thead><tbody>" +
