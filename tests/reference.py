@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
+from batch import check_batch
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = "https://raw.githubusercontent.com/Exiv2/exiv2/95e9f03b7ffb95083900a0e19c9bfbb64d4ca29e/test/data/"
@@ -307,6 +308,7 @@ def verify(folder, work, exiftool=None, pixels=False):
     assert [r["utc"] for r in fixed] == [r["utc"] for r in records]
     check_segments(work, track, photos[0])
     check_split_trip(work, track, photos)
+    check_batch(folder, work, run, jpeg_parts)
     jpeg_out = work / "tagged-photos"
     jpeg_args = ["--track", track, "--offset", "-08:00", "--out", jpeg_out, "--format", "jpeg", *photos]
     located = run(*jpeg_args)

@@ -47,10 +47,45 @@ extern "js" fn iso_date(ms : Double) -> String =
 ///|
 extern "js" fn output_path(
   dir : String,
-  photo : String,
+  relative : String,
   suffix : String,
 ) -> String =
-  #| (dir, photo, suffix) => { const p = process.getBuiltinModule('path'); return p.join(dir, p.basename(photo) + suffix); }
+  #| (dir, relative, suffix) => process.getBuiltinModule('path').join(dir, relative + suffix)
+
+///|
+extern "js" fn basename(path : String) -> String =
+  #| path => process.getBuiltinModule('path').basename(path)
+
+///|
+extern "js" fn scan_photos(
+  root : String,
+  output : String,
+  receive : (String, String) -> Unit,
+) -> String =
+  #| (root, output, receive) => {
+  #|   const fs = process.getBuiltinModule('fs'), path = process.getBuiltinModule('path');
+  #|   try {
+  #|     // Resolve existing ancestors so output aliases are excluded on case-insensitive volumes too.
+  #|     const canonical = value => {
+  #|       let at = path.resolve(value), tail = [];
+  #|       while (!fs.existsSync(at)) { tail.unshift(path.basename(at)); at = path.dirname(at); }
+  #|       return path.join(fs.realpathSync(at), ...tail);
+  #|     };
+  #|     const source = canonical(root), dest = canonical(output);
+  #|     const pending = [''];
+  #|     while (pending.length) {
+  #|       const relative = pending.pop(), current = path.join(root, relative);
+  #|       if (relative && canonical(current) === dest && source !== dest) continue;
+  #|       const entries = fs.readdirSync(current, {withFileTypes: true}).sort((a,b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  #|       for (const entry of entries) {
+  #|         const child = path.join(relative, entry.name);
+  #|         if (entry.isDirectory()) pending.push(child);
+  #|         else if (entry.isFile() && /\.jpe?g$/i.test(entry.name)) receive(path.join(root, child), child);
+  #|       }
+  #|     }
+  #|     return '';
+  #|   } catch (err) { return err.message; }
+  #| }
 
 ///|
 /// Publish each output with exclusive creation even for concurrent invocations.
@@ -73,8 +108,11 @@ extern "js" fn save_output(target : String, content : Bytes) -> String =
   #|   } catch (err) { return err.code === 'EEXIST' ? 'output already exists: ' + target : err.message; }
   #|   finally {
   #|     if (staging) {
-  #|       fs.rmSync(path.join(staging, 'output'), {force:true});
-  #|       fs.rmdirSync(staging);
+  #|       try {
+  #|         const tmp = path.join(staging, 'output');
+  #|         if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+  #|         fs.rmdirSync(staging);
+  #|       } catch (err) { process.stderr.write('Temporary output cleanup failed: ' + err.message + '\n'); }
   #|     }
   #|   }
   #| }

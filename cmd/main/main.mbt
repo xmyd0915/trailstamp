@@ -5,6 +5,7 @@ let usage =
   #|  --sync CAMERA=GPS    one or two paired ISO timestamps, each with a UTC offset
   #|  --max-gap SECONDS   largest interval to interpolate within a segment (default 120)
   #|  --format xmp|jpeg   write a PHOTO.jpg.xmp sidecar (default) or a new GPS-tagged JPEG
+  #|  --photos DIR        process JPEGs in this directory and its subdirectories
   #|Use a separate output folder for JPEG copies. Each photo produces one JSON status line.
 
 ///|
@@ -12,6 +13,12 @@ priv struct SegmentSource {
   file : String
   track : Int32
   segment : Int32
+}
+
+///|
+priv struct PhotoInput {
+  path : String
+  relative : String
 }
 
 ///|
@@ -178,7 +185,8 @@ fn run(args : Array[String]) -> Unit raise {
     return
   }
   let tracks = []
-  let photos = []
+  let photos : Array[PhotoInput] = []
+  let mut photo_dir = ""
   let anchors = []
   let mut out = ""
   let mut offset = ""
@@ -188,7 +196,9 @@ fn run(args : Array[String]) -> Unit raise {
   while i < args.length() {
     let arg = args[i]
     if arg == "--" {
-      photos.append(args[i + 1:])
+      for path in args[i + 1:] {
+        photos.push({ path, relative: basename(path), })
+      }
       break
     }
     if arg.has_prefix("--") {
@@ -197,6 +207,12 @@ fn run(args : Array[String]) -> Unit raise {
       match arg {
         "--track" => tracks.push(val)
         "--out" => out = val
+        "--photos" => {
+          guard photo_dir.is_empty() else {
+            fail("supply one --photos directory containing the camera folders")
+          }
+          photo_dir = val
+        }
         "--format" =>
           match val {
             "jpeg" => jpeg = true
@@ -220,18 +236,31 @@ fn run(args : Array[String]) -> Unit raise {
       }
       i += 2
     } else {
-      photos.push(arg)
+      photos.push({ path: arg, relative: basename(arg), })
       i += 1
     }
   }
-  guard !tracks.is_empty() && !photos.is_empty() && !out.is_empty() && gap > 0 else {
+  guard !tracks.is_empty() &&
+    (!photos.is_empty() || !photo_dir.is_empty()) &&
+    !out.is_empty() &&
+    gap > 0 else {
     fail("supply --track, --out, at least one photo and a positive maximum gap")
   }
   if !anchors.is_empty() {
     ignore(@trail.correct_clock(anchors[0].0, anchors))
   }
+  if !photo_dir.is_empty() {
+    let error = scan_photos(photo_dir, out, (path, relative) => {
+      photos.push({ path, relative, })
+    })
+    guard error.is_empty() else { fail(error) }
+    guard !photos.is_empty() else {
+      fail("photo directory contains no JPEG files")
+    }
+  }
   let (log, sources) = read_tracks(tracks)
-  for photo in photos {
+  for input in photos {
+    let photo = input.path
     let status : Json = try {
       let data = load(photo)
       let (camera_time, original) = exposure(data, offset)
@@ -241,7 +270,15 @@ fn run(args : Array[String]) -> Unit raise {
         max_gap_ms=gap.to_int64() * 1000L,
       )
       let fix = found.fix
-      let target = output_path(out, photo, if jpeg { "" } else { ".xmp" })
+      let target = output_path(
+        out,
+        input.relative,
+        if jpeg {
+          ""
+        } else {
+          ".xmp"
+        },
+      )
       let content = if jpeg {
         tagged_jpeg(data, fix)
       } else {

@@ -17,6 +17,14 @@ moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --out located 
 
 每张照片输出一行 JSON。成功记录里的 `matches` 给出轨迹文件、从 1 开始计数的轨迹及分段编号、用于计算的起止 UTC 时间。两个时刻相同时，照片恰好落在一次 GPS 采样上。照片已有 GPS 时，`original_distance_m` 表示原坐标与轨迹推算坐标之间的水平距离，单位为米。跳过的照片带有 `reason`。退出码 0 表示全部成功，2 表示有照片被跳过，1 表示参数或轨迹文件出错。
 
+## 一次处理整张存储卡
+
+`--photos` 递归读取一个目录中的 `.jpg`、`.jpeg`，扩展名大小写均可。子目录层级会保留，因此 `相机 A/IMG_0001.JPG` 和 `相机 B/IMG_0001.JPG` 各有自己的输出位置。目录中的符号链接和本次输出目录会被跳过。重复执行时，已有文件逐张报告跳过。
+
+```sh
+moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --photos photos --out tagged --format jpeg
+```
+
 ## 交付带定位的照片
 
 把输出格式设为 `jpeg`，为副本选一个新目录。生成的 `tagged/IMG_001.jpg` 自带标准 Exif GPS 字段，可以作为一张普通照片交付给读取 GPS 的相册。该命令只需 MoonBit 和 Node.js。查看器里仍然能读到原拍摄日期，JPEG 图像数据按字节复制。
