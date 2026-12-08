@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 from batch import check_batch
 from preview import check_preview
+from geojson import check_geojson
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = "https://raw.githubusercontent.com/Exiv2/exiv2/95e9f03b7ffb95083900a0e19c9bfbb64d4ca29e/test/data/"
@@ -271,7 +272,7 @@ def check_exiftool(command, track, photos, out, jpeg_out, work, camera_check):
           " and extracted the little-endian sample's original thumbnail.")
 
 
-def verify(folder, work, exiftool=None, pixels=False):
+def verify(folder, work, exiftool=None, pixels=False, gis=False):
     def check_originals():
         for name, expected in HASHES.items():
             assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == expected, name
@@ -311,6 +312,7 @@ def verify(folder, work, exiftool=None, pixels=False):
     check_split_trip(work, track, photos)
     check_batch(folder, work, run, jpeg_parts)
     check_preview(folder, work, run)
+    check_geojson(folder, work, run, EXPECTED, gis=gis)
     jpeg_out = work / "tagged-photos"
     jpeg_args = ["--track", track, "--offset", "-08:00", "--out", jpeg_out, "--format", "jpeg", *photos]
     located = run(*jpeg_args)
@@ -349,6 +351,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--samples", type=Path, help="use previously downloaded upstream inputs")
     parser.add_argument("--pixels", action="store_true", help="also compare decoded image pixels with Pillow")
+    parser.add_argument("--gis", action="store_true", help="also read GeoJSON using Fiona and GDAL")
     parser.add_argument("--exiftool", nargs="+", metavar="COMMAND",
                         help="also recompute coordinates with a local ExifTool, e.g. --exiftool exiftool")
     args = parser.parse_args()
@@ -362,4 +365,4 @@ if __name__ == "__main__":
             for name in HASHES:
                 with urlopen(Request(UPSTREAM + name, headers={"User-Agent":"TrailStamp reference test"}), timeout=30) as reply:
                     (folder/name).write_bytes(reply.read())
-        verify(folder, work, args.exiftool, pixels=args.pixels)
+        verify(folder, work, args.exiftool, pixels=args.pixels, gis=args.gis)

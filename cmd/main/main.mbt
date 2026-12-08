@@ -8,6 +8,7 @@ let usage =
   #|  --photos DIR        process JPEGs in this directory and its subdirectories
   #|  --report FILE.html  write an offline photo gallery with locations and skipped files
   #|  --dry-run           preview locations and destinations without writing JPEGs or XMPs
+  #|  --geojson FILE      export located or previewed photo positions for GIS tools
   #|Use a separate output folder for JPEG copies. Each photo produces one JSON status line.
 
 ///|
@@ -190,6 +191,7 @@ fn run(args : Array[String]) -> Unit raise {
   let photos : Array[PhotoInput] = []
   let mut photo_dir = ""
   let mut report = ""
+  let mut geojson = ""
   let anchors = []
   let mut out = ""
   let mut offset = ""
@@ -217,6 +219,7 @@ fn run(args : Array[String]) -> Unit raise {
         "--track" => tracks.push(val)
         "--out" => out = val
         "--report" => report = val
+        "--geojson" => geojson = val
         "--photos" => {
           guard photo_dir.is_empty() else {
             fail("supply one --photos directory containing the camera folders")
@@ -270,8 +273,20 @@ fn run(args : Array[String]) -> Unit raise {
     photos.sort_by_key(photo => photo.relative)
   }
   let (log, sources) = read_tracks(tracks)
+  let documents = []
   if !report.is_empty() {
-    let error = new_output_path(report)
+    documents.push(report)
+  }
+  if !geojson.is_empty() {
+    documents.push(geojson)
+  }
+  if documents.length() == 2 {
+    guard !paths_overlap(documents[0], documents[1]) else {
+      fail("report and GeoJSON output paths overlap")
+    }
+  }
+  for document in documents {
+    let error = new_output_path(document)
     guard error.is_empty() else { fail(error) }
     for photo in photos {
       let output = output_path(
@@ -283,8 +298,8 @@ fn run(args : Array[String]) -> Unit raise {
           ".xmp"
         },
       )
-      guard !same_path(report, output) else {
-        fail("report and photo output must have different paths")
+      guard !paths_overlap(document, output) else {
+        fail("document and photo output paths overlap: " + document)
       }
     }
   }
@@ -342,6 +357,9 @@ fn run(args : Array[String]) -> Unit raise {
       fields[if preview { "planned_" + output_field } else { output_field }] = Json::string(
         target,
       )
+      if fix.ele is Some(height) {
+        fields["elevation_m"] = Json::number(height)
+      }
       if original is Some((lat, lon)) && lat.abs() <= 90.0 && lon.abs() <= 180.0 {
         fields["original_distance_m"] = Json::number(
           distance_metres(fix, lat, lon),
@@ -360,14 +378,21 @@ fn run(args : Array[String]) -> Unit raise {
       }
     }
     println(status.stringify())
-    if !report.is_empty() {
+    if !documents.is_empty() {
       results.push(status)
     }
+  }
+  if !geojson.is_empty() {
+    let error = save_output(
+      geojson,
+      @utf8.encode(photo_geojson(results).stringify()),
+    )
+    guard error.is_empty() else { fail("saving GeoJSON failed: " + error) }
   }
   if !report.is_empty() {
     let error = save_output(
       report,
-      @utf8.encode(render_report(results, report, preview~)),
+      @utf8.encode(render_report(results, report, preview~, geojson~)),
     )
     guard error.is_empty() else { fail("saving report failed: " + error) }
   }

@@ -37,6 +37,23 @@ moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --photos photo
 
 预览中的成功记录标为 `planned`，输出位置写在 `planned_jpeg` 或 `planned_sidecar` 中；页面显示“可定位”和计划路径。确认后去掉 `--dry-run`，并给报告换一个新文件名，再运行一次写出成品。重复的目标路径、已有输出和无法定位的照片都会列出原因。
 
+## 把照片位置交给 GIS
+
+`--geojson` 把成功定位的照片写成 RFC 7946 GeoJSON 点图层，GIS 软件可以按照片名、UTC 拍摄时刻和定位状态查阅。它也能与预览模式一起使用，此时只生成显式指定的报告和地图文件。
+
+```sh
+moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --photos photos --out tagged --format jpeg --dry-run --report preview.html --geojson preview.geojson
+```
+
+坐标采用 WGS 84 的 `[经度, 纬度]`。`properties` 保留 `photo` 原路径、`name` 相对名称、`utc`、`status`、`output`、`output_format`、`matches` 轨迹采样依据以及可选的 `elevation_m`。海拔来自 GPX，缺少时为 `null`；几何使用二维坐标。预览图层的 `status` 为 `planned`，正式写出后为 `located`。无法定位或已有输出的照片留在 JSON 状态行和 HTML 待处理列表中；全部跳过时图层为空。报告可直接链接到同次生成的 GeoJSON。[GeoJSON 坐标约定](https://www.rfc-editor.org/rfc/rfc7946.html#section-4)
+
+用 Fiona/GDAL 读回的复现命令如下。测试校验真实照片的点数、经纬度顺序、WGS 84 坐标系、海拔属性和中文文件名。
+
+```sh
+python -m pip install Fiona==1.10.1
+python tests/reference.py --gis
+```
+
 ## 交付带定位的照片
 
 把输出格式设为 `jpeg`，为副本选一个新目录。生成的 `tagged/IMG_001.jpg` 自带标准 Exif GPS 字段，可以作为一张普通照片交付给读取 GPS 的相册。该命令只需 MoonBit 和 Node.js。查看器里仍然能读到原拍摄日期，JPEG 图像数据按字节复制。

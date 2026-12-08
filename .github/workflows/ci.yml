@@ -31,12 +31,12 @@ jobs:
       - run: moon test --target js --deny-warn
       - run: moon test . --target wasm-gc --deny-warn
       - run: moon test . --target wasm --deny-warn
-      - run: python -m pip install Pillow==11.3.0
+      - run: python -m pip install Pillow==11.3.0 Fiona==1.10.1
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y libimage-exiftool-perl
-          python tests/reference.py --pixels --exiftool exiftool
+          python tests/reference.py --pixels --gis --exiftool exiftool
       - if: runner.os != 'Linux'
-        run: python tests/reference.py --pixels
+        run: python tests/reference.py --pixels --gis
       - run: python tests/package_consumer.py

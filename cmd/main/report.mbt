@@ -47,6 +47,7 @@ fn render_report(
   rows : Array[Json],
   report : String,
   preview~ : Bool = false,
+  geojson~ : String = "",
 ) -> String {
   let mut located = 0
   let table = StringBuilder()
@@ -162,6 +163,13 @@ fn render_report(
     "<p class=\"summary\">预览结果，尚未写出照片或 XMP。</p>"
   } else {
     ""
+  }) +
+  (if geojson.is_empty() {
+    ""
+  } else {
+    "<p class=\"summary\">" +
+    anchor(report, geojson, "GeoJSON 地图文件") +
+    "</p>"
   }) +
   "</header>" +
   "<nav aria-label=\"筛选照片\"><div class=\"filters\"><button data-filter=\"all\" aria-pressed=\"true\">全部 \{total}</button>" +

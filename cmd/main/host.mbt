@@ -76,13 +76,29 @@ extern "js" fn new_output_path(target : String) -> String =
 ///|
 extern "js" fn output_key(target : String) -> String =
   #| target => {
-  #|   const full = process.getBuiltinModule('path').resolve(target);
+  #|   const fs = process.getBuiltinModule('fs'), path = process.getBuiltinModule('path');
+  #|   let full = path.resolve(target), at = full, tail = [];
+  #|   try {
+  #|     while (!fs.existsSync(at)) {
+  #|       const parent = path.dirname(at);
+  #|       if (parent === at) break;
+  #|       tail.unshift(path.basename(at)); at = parent;
+  #|     }
+  #|     full = path.join(fs.realpathSync(at), ...tail);
+  #|   } catch { /* Invalid or unreadable paths are diagnosed by the actual file operation. */ }
   #|   return process.platform === 'win32' ? full.toLowerCase() : full;
   #| }
 
 ///|
-fn same_path(a : String, b : String) -> Bool {
-  output_key(a) == output_key(b)
+extern "js" fn nested_keys(a : String, b : String) -> Bool =
+  #| (a,b) => {
+  #|   const sep = process.getBuiltinModule('path').sep;
+  #|   return a === b || a.startsWith(b + sep) || b.startsWith(a + sep);
+  #| }
+
+///|
+fn paths_overlap(a : String, b : String) -> Bool {
+  nested_keys(output_key(a), output_key(b))
 }
 
 ///|
