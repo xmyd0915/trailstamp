@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 from batch import check_batch
 from preview import check_preview
 from geojson import check_geojson
+from output_paths import check_output_paths
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = "https://raw.githubusercontent.com/Exiv2/exiv2/95e9f03b7ffb95083900a0e19c9bfbb64d4ca29e/test/data/"
@@ -313,6 +314,7 @@ def verify(folder, work, exiftool=None, pixels=False, gis=False):
     check_batch(folder, work, run, jpeg_parts)
     check_preview(folder, work, run)
     check_geojson(folder, work, run, EXPECTED, gis=gis)
+    check_output_paths(folder, work, run)
     jpeg_out = work / "tagged-photos"
     jpeg_args = ["--track", track, "--offset", "-08:00", "--out", jpeg_out, "--format", "jpeg", *photos]
     located = run(*jpeg_args)

@@ -331,13 +331,9 @@ fn run(args : Array[String]) -> Unit raise {
         @utf8.encode(sidecar(fix))
       }
       let error = if preview {
-        let key = output_key(target)
-        guard reserved.get(key) is None else {
-          fail("another photo already plans this output: " + target)
-        }
         let error = new_output_path(target)
         if error.is_empty() {
-          reserved[key] = true
+          reserve_output(target, reserved)
         }
         error
       } else {

@@ -68,26 +68,92 @@ extern "js" fn report_link(report : String, photo : String) -> String =
 ///|
 extern "js" fn new_output_path(target : String) -> String =
   #| target => {
-  #|   const fs = process.getBuiltinModule('fs');
+  #|   const fs = process.getBuiltinModule('fs'), path = process.getBuiltinModule('path');
   #|   try { fs.lstatSync(target); return 'output already exists: ' + target; }
-  #|   catch (err) { return err.code === 'ENOENT' ? '' : err.message; }
+  #|   catch (err) { if (err.code !== 'ENOENT') return err.message; }
+  #|   let at = path.dirname(path.resolve(target));
+  #|   while (true) {
+  #|     let entry;
+  #|     try { entry = fs.lstatSync(at); }
+  #|     catch (err) { if (err.code !== 'ENOENT') return err.message; }
+  #|     if (entry) {
+  #|       try { return fs.statSync(at).isDirectory() ? '' : 'output parent is not a directory: ' + at; }
+  #|       catch (err) { return err.message; }
+  #|     }
+  #|     const parent = path.dirname(at);
+  #|     if (parent === at) return 'output parent does not exist: ' + at;
+  #|     at = parent;
+  #|   }
   #| }
 
 ///|
-extern "js" fn output_key(target : String) -> String =
-  #| target => {
+extern "js" fn resolved_output_key(
+  target : String,
+  receive : (String) -> Unit,
+) -> String =
+  #| (() => {
+  #| const cases = new Map();
+  #| return (target, receive) => {
   #|   const fs = process.getBuiltinModule('fs'), path = process.getBuiltinModule('path');
   #|   let full = path.resolve(target), at = full, tail = [];
   #|   try {
   #|     while (!fs.existsSync(at)) {
   #|       const parent = path.dirname(at);
-  #|       if (parent === at) break;
+  #|       if (parent === at) throw new Error('output parent does not exist: ' + at);
   #|       tail.unshift(path.basename(at)); at = parent;
   #|     }
-  #|     full = path.join(fs.realpathSync(at), ...tail);
-  #|   } catch { /* Invalid or unreadable paths are diagnosed by the actual file operation. */ }
-  #|   return process.platform === 'win32' ? full.toLowerCase() : full;
-  #| }
+  #|     full = path.join(fs.realpathSync.native(at), ...tail);
+  #|     let insensitive = process.platform === 'win32';
+  #|     if (process.platform === 'darwin') {
+  #|       const st = fs.statSync(at, {bigint:true}), dev = String(st.dev);
+  #|       if (!cases.has(dev)) {
+  #|         // Probe existing names only: a preview must never create a case-test file.
+  #|         const probe = (parent, name) => {
+  #|           const alternate = name.replace(/[a-zA-Z]/, c => c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase());
+  #|           if (alternate === name) return undefined;
+  #|           const a = fs.lstatSync(path.join(parent, name), {bigint:true});
+  #|           const b = fs.lstatSync(path.join(parent, alternate), {bigint:true, throwIfNoEntry:false});
+  #|           return !!b && a.dev === b.dev && a.ino === b.ino;
+  #|         };
+  #|         let dir = st.isDirectory() ? at : path.dirname(at), found;
+  #|         while (found === undefined) {
+  #|           const parent = path.dirname(dir);
+  #|           if (parent !== dir && fs.statSync(parent, {bigint:true}).dev === st.dev) {
+  #|             found = probe(parent, path.basename(dir));
+  #|             if (found === undefined) { dir = parent; continue; }
+  #|           } else {
+  #|             const name = fs.readdirSync(dir).find(n => /[a-zA-Z]/.test(n));
+  #|             if (name) found = probe(dir, name);
+  #|             else {
+  #|               const plist = process.getBuiltinModule('child_process').execFileSync('/usr/sbin/diskutil', ['info','-plist',dir], {encoding:'utf8',stdio:'pipe',timeout:5000});
+  #|               const personality = /<key>FileSystemPersonality<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)?.[1];
+  #|               if (!personality || !/APFS|HFS|FAT/i.test(personality)) throw new Error('cannot determine filename comparison for ' + dir);
+  #|               found = !/case-sensitive/i.test(personality);
+  #|             }
+  #|           }
+  #|         }
+  #|         cases.set(dev, found);
+  #|       }
+  #|       insensitive = cases.get(dev);
+  #|       full = full.normalize('NFD');
+  #|     }
+  #|     receive(insensitive ? full.toLowerCase() : full);
+  #|     return '';
+  #|   } catch (err) { return err.message; }
+  #| };
+  #| })()
+
+///|
+fn output_key(target : String) -> String raise {
+  let mut key = ""
+  let error = resolved_output_key(target, value => key = value)
+  guard error.is_empty() else { fail(error) }
+  key
+}
+
+///|
+extern "js" fn parent_key(key : String) -> String =
+  #| key => process.getBuiltinModule('path').dirname(key)
 
 ///|
 extern "js" fn nested_keys(a : String, b : String) -> Bool =
@@ -97,8 +163,33 @@ extern "js" fn nested_keys(a : String, b : String) -> Bool =
   #| }
 
 ///|
-fn paths_overlap(a : String, b : String) -> Bool {
+fn paths_overlap(a : String, b : String) -> Bool raise {
   nested_keys(output_key(a), output_key(b))
+}
+
+///|
+fn reserve_output(target : String, reserved : Map[String, Bool]) -> Unit raise {
+  let key = output_key(target)
+  guard reserved.get(key) is None else {
+    fail("another photo already needs this output path: " + target)
+  }
+  let parents = []
+  let mut at = key
+  while true {
+    let parent = parent_key(at)
+    if parent == at {
+      break
+    }
+    guard reserved.get(parent) != Some(true) else {
+      fail("another photo plans a file in this output's parent path: " + target)
+    }
+    parents.push(parent)
+    at = parent
+  }
+  for parent in parents {
+    reserved[parent] = false
+  }
+  reserved[key] = true
 }
 
 ///|
