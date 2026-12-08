@@ -1,17 +1,41 @@
 # 从相机时钟到交付照片
 
-TrailStamp 0.3.0 的处理单位是一次行程。一次命令可以接收多份 GPX、照片目录或逐张列出的 JPEG。每张照片都单独给出定位结果或跳过原因，成功记录附有对应的文件、轨迹段和采样时间。
+TrailStamp 0.3.1 的处理单位是一次行程。兼容目标覆盖完整的离线照片定位交付：导入多份轨迹和成批照片、校正相机时钟、预览位置、写出 JPEG 或 XMP，以及生成可供浏览与 GIS 使用的结果。每张照片都单独给出定位结果或跳过原因，成功记录附有对应的文件、轨迹段和采样时间。
+
+下面的格式版本定义输入输出契约；后文的 ExifTool、Pillow、GDAL 版本用于说明独立验证环境。
 
 ## 格式与输出
 
 | 环节 | 数据约定 | 输出行为 |
 | --- | --- | --- |
-| 手机或手表轨迹 | GPX 1.0、1.1 的 `trk/trkseg/trkpt`，含 WGS 84 经纬度、带 UTC 偏移的时间、可选海拔 | 可混读两个版本。轨迹分段和无时间的点会中断插值。默认采样间隔上限 120 秒，精确落在采样点的照片可直接定位。 |
+| 手机或手表轨迹 | UTF-8 XML 的 GPX 1.0、1.1 `trk/trkseg/trkpt`，含 WGS 84 经纬度、带 UTC 偏移的时间、可选海拔；根命名空间与版本相符 | 可混读两个版本，接受默认命名空间、任意有效前缀和局部前缀声明。轨迹分段和无时间的点会中断插值。默认采样间隔上限 120 秒，精确落在采样点的照片可直接定位。 |
 | 相机时钟 | JPEG Exif 的 `DateTimeOriginal`、可选 `SubSecTimeOriginal` 与 `OffsetTimeOriginal`，按 Exif 3.1 的字段定义 | 旧相机可用显式时区。一个同步点修正固定偏差，两个同步点校正其间的时钟漂移。每台相机可各自运行。 |
 | JPEG 副本 | 大端序或小端序 Exif GPS IFD，写入经纬度及半球、UTC 日期和时间、坐标基准、可用海拔 | 图像压缩数据和原有相机数据的偏移保留。重写位置时清除无法从轨迹确定的旧海拔。含定位 XMP 或扩展 XMP 的图片可选择伴随文件输出。 |
 | XMP 伴随文件 | Adobe Exif 命名空间，WGS 84 经纬度、UTC 时间、可用海拔及方向 | 写出 `照片原名.jpg.xmp`。同一输出名已存在时保留先前文件并给出原因。 |
 
 [GPX 1.0 模式定义](https://www.topografix.com/GPX/1/0/gpx.xsd) · [GPX 1.1 规范](https://www.topografix.com/GPX/1/1/) · [CIPA Exif 规范与 XMP 映射](https://www.cipa.jp/e/std/std-sec.html) · [Adobe XMP GPS 属性](https://developer.adobe.com/xmp/docs/xmp-namespaces/exif/)
+
+照片定位使用记录下来的轨迹点；独立航点 `wpt`、规划路线 `rte` 和设备扩展不会补作轨迹。导出时请选择带时间的 GPX 轨迹。仅有无时间点的文件会报错；连续段中某个点缺时间时，前后两段分别处理。JPEG 输入使用 Exif 拍摄时间，RAW、HEIC 和视频应先由相机软件导出带拍摄时间的 JPEG。
+
+## 完整流程的可运行对照
+
+| 用户操作 | 完成条件 | 复现入口 |
+| --- | --- | --- |
+| 一次导入多份 GPX 和目录中的 JPEG | 保留子目录与同名照片，逐张记录轨迹文件、分段和采样区间 | [双文件实拍行程](../tests/reference.py)、[相机目录](../tests/batch.py) |
+| 更换 GPX 导出软件 | GPX 1.0 / 1.1 的前缀写法不改变照片位置；扩展中的同名标签不混入坐标或时间 | [XML 命名空间行程](../tests/namespaces.py) |
+| 校准相机时间 | 显式时区、Exif 自带时区、一次固定偏差和两次对时均得到可核对的 UTC 时刻 | [时钟与实拍输出](../tests/reference.py)、[定位库测试](../track_wbtest.mbt) |
+| 遇到中断或矛盾轨迹 | 不跨断段、无时间点或过长采样间隔猜测位置；相互矛盾的记录给出原因 | [分段与冲突回归](../tests/reference.py) |
+| 预览后交片 | 预览不生成照片；正式交付的路径、位置与时间一致；既有文件保持原样 | [预览/交付对照](../tests/preview.py)、[输出路径](../tests/output_paths.py) |
+| 在其他软件中使用 | ExifTool 读取 JPEG/XMP 的 GPS，Pillow 解码相同像素，GDAL 打开二维 WGS 84 点图层 | [照片读回](../tests/reference.py)、[GIS 读回](../tests/geojson.py) |
+| 安装定位库用于自己的应用 | 从源码包导入公开接口，在 JS 与 Wasm GC 上计算同一张照片的位置 | [独立消费者](../tests/package_consumer.py)、[库示例](../examples/library/main.mbt) |
+
+上述流程在 Windows、macOS、Ubuntu 的 CI 中运行。路径用例按实际文件系统判断大小写行为，固定磁盘名称后更换输入路径的拼写，并核对最后生成的文件。
+
+## 更换 GPX 的命名空间写法
+
+`<gpx xmlns="http://www.topografix.com/GPX/1/1">` 与 `<gps:gpx xmlns:gps="http://www.topografix.com/GPX/1/1">` 指向同一类 GPX 元素。读取时按命名空间 URI 与本地名称识别，局部声明可以更换前缀。根 `version="1.0"` 必须对应 `/GPX/1/0`，`version="1.1"` 必须对应 `/GPX/1/1`。版本冲突、未绑定前缀和错误的根命名空间会在写出照片前报错。[XML 命名空间规则](https://www.w3.org/TR/xml-names/)
+
+复现程序把真实行程改写为带前缀的 GPX 1.0、GPX 1.1 和混合前缀文件，再写出照片或伴随文件；同时运行两个版本时，结果保留两份采样来源。在扩展或外来命名空间中插入名为 `time`、`ele`、`trk`、`lat` 的内容，不会把它们当成定位字段。ExifTool 独立读回 30 份成品，经纬度、海拔与 UTC 时间均吻合原行程。
 
 ## 两次导出同一趟行程
 

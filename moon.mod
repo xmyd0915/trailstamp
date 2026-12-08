@@ -1,6 +1,6 @@
 name = "xmyd0915/trailstamp"
 
-version = "0.3.0"
+version = "0.3.1"
 
 import {
   "2973181701/moongpx@0.1.0",

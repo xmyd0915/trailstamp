@@ -86,6 +86,13 @@ fn read_gpx(input : String) -> @gpx.Gpx raise {
   }
   match @gpx.parse_gpx_any(writer.to_string()) {
     Ok(document) => document
-    Err(errors) => fail(@gpx.format_diagnostics(errors))
+    Err(errors) => {
+      // These positions refer to the normalized document, not the input.
+      // Keep actionable codes and messages without misleading source locations.
+      let messages = errors.map(fn(error) {
+        error.severity.to_string() + " " + error.code + " " + error.message
+      })
+      fail(messages.join("\n"))
+    }
   }
 }

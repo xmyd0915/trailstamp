@@ -85,20 +85,20 @@ Furnace Creek 的三张照片可以由两份不同版本的 GPX 连续定位。�
 
 | 文件 | 使用的字段与行为 |
 | --- | --- |
-| GPX 1.0 / 1.1 | 读取一个或多个文件的 `trk/trkseg/trkpt`。使用带时区的时间、WGS 84 经纬度和可选海拔。按时间在经纬度上做线性插值，跨越 180° 经线时走较短方向。 |
+| GPX 1.0 / 1.1 | 读取一个或多个 UTF-8 XML 文件的 `trk/trkseg/trkpt`，接受默认命名空间和带前缀的写法。使用带时区的时间、WGS 84 经纬度和可选海拔。按时间在经纬度上做线性插值，跨越 180° 经线时走较短方向。 |
 | 带 Exif 的 JPEG | 读取 `DateTimeOriginal`、可选的 `SubSecTimeOriginal`、`OffsetTimeOriginal` 和已有 GPS 坐标。定位时间精确到毫秒。 |
 | XMP | 使用 Adobe Exif 命名空间写 WGS 84 经纬度和 UTC 时间。两个端点均有海拔时写入海拔与正负方向。 |
 | JPEG 副本 | 更新 Exif GPS IFD 中的版本、经纬度与半球、可选海拔与方向、UTC 日期与时间、坐标基准。接受大端序和小端序 Exif。 |
 
-轨迹解析使用 moongpx，照片元数据读取、TIFF 字段编码及 JPEG 段替换使用 moonmeta。坐标计算、断段和冲突判断、相机对时、XMP 输出以及保留相机原始偏移的 GPS 目录更新由 TrailStamp 实现。[GPX 1.1 规范](https://www.topografix.com/GPX/1/1/) · [CIPA Exif 3.1 与 XMP 映射标准](https://www.cipa.jp/e/std/std-sec.html) · [Adobe XMP Exif 属性](https://developer.adobe.com/xmp/docs/xmp-namespaces/exif/)
+轨迹解析使用 moongpx，XML 命名空间由 Milky2018/xml 解析；照片元数据读取、TIFF 字段编码及 JPEG 段替换使用 moonmeta。坐标计算、断段和冲突判断、相机对时、GPX 命名空间适配、XMP 输出以及保留相机原始偏移的 GPS 目录更新由 TrailStamp 实现。[GPX 1.1 规范](https://www.topografix.com/GPX/1/1/) · [CIPA Exif 3.1 与 XMP 映射标准](https://www.cipa.jp/e/std/std-sec.html) · [Adobe XMP Exif 属性](https://developer.adobe.com/xmp/docs/xmp-namespaces/exif/)
 
 ## 在自己的 MoonBit 程序中定位
 
-在自己的项目目录安装定位库，再在所用的 `moon.pkg` 中导入 `"xmyd0915/trailstamp" @trail`。[MoonCakes API 文档](https://mooncakes.io/docs/xmyd0915/trailstamp@0.3.0)
+在自己的项目目录安装定位库，再在所用的 `moon.pkg` 中导入 `"xmyd0915/trailstamp" @trail`。[MoonCakes API 文档](https://mooncakes.io/docs/xmyd0915/trailstamp@0.3.1)
 
 ```sh
 moon update
-moon add xmyd0915/trailstamp@0.3.0
+moon add xmyd0915/trailstamp@0.3.1
 ```
 
 照片索引、旅行日志等程序可以把每个连续的轨迹段作为一组 `Fix` 传给 `TrackLog::new`，再把 UTC 毫秒时间传给 `locate_with_sources`。返回结果包含位置、原始轨迹段在数组中的索引和采样区间。随包示例使用 Furnace Creek 的两个实际 GPS 点，计算中间那张照片的位置。[完整示例](examples/library/main.mbt)
@@ -125,3 +125,7 @@ python tests/reference.py --pixels --exiftool exiftool
 ```sh
 exiftool -n -GPSLatitude -GPSLongitude -GPSAltitude -GPSDateTime located/IMG_001.jpg.xmp
 ```
+
+## 许可与来源
+
+TrailStamp 使用 [MIT 许可证](LICENSE)。GitHub 与 MoonCakes 提供源码，构建依赖由 MoonBit 包管理器取得。[依赖版本、许可和验证样本来源](docs/distribution.md)
