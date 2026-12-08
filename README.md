@@ -22,8 +22,10 @@ moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --out located 
 `--photos` 递归读取一个目录中的 `.jpg`、`.jpeg`，扩展名大小写均可。子目录层级会保留，因此 `相机 A/IMG_0001.JPG` 和 `相机 B/IMG_0001.JPG` 各有自己的输出位置。目录中的符号链接和本次输出目录会被跳过。重复执行时，已有文件逐张报告跳过。
 
 ```sh
-moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --photos photos --out tagged --format jpeg
+moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --photos photos --out tagged --format jpeg --report tagged/index.html
 ```
+
+完成后用浏览器打开 `tagged/index.html`。结果页包含缩略图、坐标、UTC 拍摄时刻与轨迹来源，可以筛选待处理照片、搜索文件名或错误原因，并打开定位副本。页面在本机使用，照片链接相对于报告保存位置。一起移动照片目录和报告时，同一目录树内的链接继续有效。另存报告请给一个新文件名。
 
 ## 交付带定位的照片
 
@@ -65,11 +67,11 @@ Furnace Creek 的三张照片可以由两份不同版本的 GPX 连续定位。�
 
 ## 在自己的 MoonBit 程序中定位
 
-在自己的项目目录安装定位库，再在所用的 `moon.pkg` 中导入 `"xmyd0915/trailstamp" @trail`。[MoonCakes API 文档](https://mooncakes.io/docs/xmyd0915/trailstamp@0.1.0)
+在自己的项目目录安装定位库，再在所用的 `moon.pkg` 中导入 `"xmyd0915/trailstamp" @trail`。[MoonCakes API 文档](https://mooncakes.io/docs/xmyd0915/trailstamp@0.2.0)
 
 ```sh
 moon update
-moon add xmyd0915/trailstamp@0.1.0
+moon add xmyd0915/trailstamp@0.2.0
 ```
 
 照片索引、旅行日志等程序可以把每个连续的轨迹段作为一组 `Fix` 传给 `TrackLog::new`，再把 UTC 毫秒时间传给 `locate_with_sources`。返回结果包含位置、原始轨迹段在数组中的索引和采样区间。随包示例使用 Furnace Creek 的两个实际 GPS 点，计算中间那张照片的位置。[完整示例](examples/library/main.mbt)
