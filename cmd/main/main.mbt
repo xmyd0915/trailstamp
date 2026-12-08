@@ -31,9 +31,8 @@ fn read_tracks(
   let segments = []
   let sources = []
   for path in paths {
-    let document = match @gpx.parse_gpx_any(@utf8.decode(load(path))) {
-      Ok(value) => value
-      Err(errors) => fail(path + ": " + @gpx.format_diagnostics(errors))
+    let document = read_gpx(@utf8.decode(load(path))) catch {
+      e => fail(path + ": " + describe_error(e))
     }
     for track_index, track in document.tracks {
       for segment_index, segment in track.segments {

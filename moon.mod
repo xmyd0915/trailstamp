@@ -4,6 +4,7 @@ version = "0.3.0"
 
 import {
   "2973181701/moongpx@0.1.0",
+  "Milky2018/xml@0.4.1",
   "shencangsheng513/moonmeta@0.1.0",
 }
 

@@ -13,6 +13,7 @@ from batch import check_batch
 from preview import check_preview
 from geojson import check_geojson
 from output_paths import check_output_paths
+from namespaces import check_namespaces
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = "https://raw.githubusercontent.com/Exiv2/exiv2/95e9f03b7ffb95083900a0e19c9bfbb64d4ca29e/test/data/"
@@ -311,6 +312,7 @@ def verify(folder, work, exiftool=None, pixels=False, gis=False):
     assert [r["utc"] for r in fixed] == [r["utc"] for r in records]
     check_segments(work, track, photos[0])
     check_split_trip(work, track, photos)
+    check_namespaces(folder, work, run, EXPECTED, read_xmp, jpeg_parts, exiftool)
     check_batch(folder, work, run, jpeg_parts)
     check_preview(folder, work, run)
     check_geojson(folder, work, run, EXPECTED, gis=gis)

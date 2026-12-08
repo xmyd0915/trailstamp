@@ -1,6 +1,7 @@
 import {
   "xmyd0915/trailstamp" @trail,
   "2973181701/moongpx" @gpx,
+  "Milky2018/xml",
   "shencangsheng513/moonmeta" @meta,
   "moonbitlang/core/env",
   "moonbitlang/core/math",
