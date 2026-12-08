@@ -1,0 +1,198 @@
+///|
+fn html(text : String) -> String {
+  text
+  .replace(old="&", new="&amp;")
+  .replace(old="<", new="&lt;")
+  .replace(old=">", new="&gt;")
+  .replace(old="\"", new="&quot;")
+  .replace(old="'", new="&#39;")
+}
+
+///|
+fn field(row : Json, name : String) -> Json {
+  match row {
+    Object(values) => values.get(name).unwrap_or(Json::null())
+    _ => Json::null()
+  }
+}
+
+///|
+fn text_field(row : Json, name : String) -> String {
+  match field(row, name) {
+    String(value) => value
+    Null => ""
+    value => value.stringify()
+  }
+}
+
+///|
+fn anchor(report : String, target : String, label : String) -> String {
+  "<a href=\"" +
+  html(report_link(report, target)) +
+  "\">" +
+  html(label) +
+  "</a>"
+}
+
+///|
+fn decimal_field(row : Json, name : String, scale : Double) -> String {
+  match field(row, name) {
+    Number(value, ..) => ((value * scale).round() / scale).to_string()
+    _ => ""
+  }
+}
+
+///|
+fn render_report(rows : Array[Json], report : String) -> String {
+  let mut located = 0
+  let table = StringBuilder()
+  for row in rows {
+    let source = text_field(row, "photo")
+    let label = text_field(row, "relative")
+    let ok = text_field(row, "status") == "located"
+    let state = if ok { "located" } else { "skipped" }
+    table.write_string("<tr data-status=\"" + state + "\"><td class=\"photo\">")
+    if ok {
+      located += 1
+      let jpeg = text_field(row, "jpeg")
+      let preview = if jpeg.is_empty() { source } else { jpeg }
+      table.write_string(
+        "<a class=\"preview\" href=\"" +
+        html(report_link(report, preview)) +
+        "\"><img loading=\"lazy\" alt=\"\" src=\"" +
+        html(report_link(report, preview)) +
+        "\"></a>",
+      )
+    }
+    table.write_string(
+      "<div><strong title=\"" +
+      html(source) +
+      "\">" +
+      anchor(report, source, label) +
+      "</strong>",
+    )
+    if ok {
+      let jpeg = text_field(row, "jpeg")
+      let (target, caption) = if jpeg.is_empty() {
+        (text_field(row, "sidecar"), "打开 XMP")
+      } else {
+        (jpeg, "打开定位副本")
+      }
+      table.write_string(anchor(report, target, caption))
+    }
+    table.write_string("</div></td>")
+    if ok {
+      table.write_string(
+        "<td><span class=\"status located\">已定位</span><time>" +
+        html(text_field(row, "utc")) +
+        "</time></td>",
+      )
+      table.write_string(
+        "<td class=\"coordinates\" data-label=\"纬度 / 经度 · WGS 84\"><span>" +
+        decimal_field(row, "lat", 100000000.0) +
+        "°</span><span>" +
+        decimal_field(row, "lon", 100000000.0) +
+        "°</span>",
+      )
+      let distance = decimal_field(row, "original_distance_m", 10.0)
+      if !distance.is_empty() {
+        table.write_string(
+          "<small>与原坐标相距 " + html(distance) + " 米</small>",
+        )
+      }
+      table.write_string(
+        "</td><td class=\"evidence\" data-label=\"定位依据 · UTC\">",
+      )
+      let matches = match field(row, "matches") {
+        Array(items) => items
+        _ => []
+      }
+      for source in matches {
+        let file = text_field(source, "file")
+        table.write_string(
+          "<p>" +
+          anchor(report, file, basename(file)) +
+          "<br><span>轨迹 " +
+          html(text_field(source, "track")) +
+          " · 分段 " +
+          html(text_field(source, "segment")) +
+          "</span><br><time>" +
+          html(text_field(source, "from_utc")) +
+          "</time><span>至</span><time>" +
+          html(text_field(source, "to_utc")) +
+          "</time></p>",
+        )
+      }
+      table.write_string("</td>")
+    } else {
+      table.write_string(
+        "<td><span class=\"status skipped\">待处理</span></td><td colspan=\"2\" class=\"reason\">" +
+        html(text_field(row, "reason")) +
+        "</td>",
+      )
+    }
+    table.write_string("</tr>")
+  }
+  let total = rows.length()
+  let skipped = total - located
+  report_head +
+  "<header><p class=\"product\">TrailStamp</p><h1>照片定位结果</h1><p class=\"summary\">" +
+  "\{total} 张照片 · \{located} 张已定位 · \{skipped} 张待处理</p></header>" +
+  "<nav aria-label=\"筛选照片\"><div class=\"filters\"><button data-filter=\"all\" aria-pressed=\"true\">全部 \{total}</button>" +
+  "<button data-filter=\"located\" aria-pressed=\"false\">已定位 \{located}</button>" +
+  "<button data-filter=\"skipped\" aria-pressed=\"false\">待处理 \{skipped}</button></div>" +
+  "<label>搜索<input id=\"search\" type=\"search\" placeholder=\"文件名或原因\"></label></nav>" +
+  "<main><div class=\"table-scroll\"><table><thead><tr><th>照片</th><th>状态与拍摄时刻 · UTC</th><th>纬度 / 经度 · WGS 84</th><th>定位依据 · UTC</th></tr></thead><tbody>" +
+  table.to_string() +
+  "</tbody></table></div><p id=\"empty\" hidden>没有符合筛选条件的照片。</p>" +
+  "<p id=\"visible\" aria-live=\"polite\"></p></main>" +
+  report_tail
+}
+
+///|
+let report_head =
+  #|<!doctype html>
+  #|<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  #|<title>TrailStamp · 照片定位结果</title>
+  #|<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'">
+  #|<style>
+  #|*{box-sizing:border-box}body{margin:0;background:#f5f4ef;color:#233a34;font:15px/1.6 "Source Sans 3","Segoe UI","Microsoft YaHei",sans-serif}
+  #|header,nav,main{max-width:1440px;margin:auto;padding:0 36px}header{padding-top:40px;padding-bottom:28px}
+  #|.product{font-weight:700;letter-spacing:.08em;color:#417566;margin:0 0 8px}h1{font-size:32px;line-height:1.3;margin:0 0 12px;font-weight:650}
+  #|.summary{margin:0;color:#536a62}nav{display:flex;justify-content:space-between;align-items:center;gap:20px;padding-bottom:20px;flex-wrap:wrap}
+  #|button,input{font:inherit}button{border:1px solid #c8d3ca;padding:7px 18px;background:transparent;color:inherit;cursor:pointer}
+  #|button[aria-pressed=true]{background:#245748;color:#fff;border-color:#245748}.filters{display:flex;gap:6px}
+  #|label{display:flex;align-items:center;gap:12px;color:#536a62}input{padding:7px 12px;border:1px solid #b6c6bc;border-radius:3px;background:white;width:230px}
+  #|button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #bb7938;outline-offset:3px}
+  #|.table-scroll{overflow:auto;border:1px solid #d4dcd5;border-radius:6px;background:#fff}table{width:100%;border-collapse:collapse;text-align:left}
+  #|th{background:#edf1eb;color:#476156;font-size:12px;font-weight:600;white-space:nowrap;padding:13px 18px;border-bottom:1px solid #d4dcd5}
+  #|td{padding:21px 18px;border-bottom:1px solid #e6eae4;vertical-align:top}tr:last-child td{border-bottom:0}
+  #|a{color:#236552;text-underline-offset:3px;text-decoration-thickness:1px}strong{display:block;font-weight:600;margin-bottom:6px;overflow-wrap:anywhere}
+  #|.photo{min-width:260px;width:34%}.preview{float:left;display:block;margin:0 16px 8px 0}.preview img{width:112px;height:84px;object-fit:cover;border-radius:4px;background:#f0f0ea}
+  #|small{display:block;font-size:11px;line-height:1.5;color:#708177;margin:6px 0;overflow-wrap:anywhere}
+  #|.status{display:inline-block;font-size:12px;padding:2px 9px;border-radius:3px;margin-bottom:9px}.located{background:#e4f1e7;color:#206340}.skipped{background:#f7eddc;color:#865b20}
+  #|time{display:block;font-size:12px;white-space:nowrap;color:#536a62;font-variant-numeric:tabular-nums}.coordinates{font-size:13px;font-variant-numeric:tabular-nums}
+  #|.coordinates>span{display:block}.evidence{font-size:12px;min-width:205px}.evidence p{margin:0 0 12px}.evidence p:last-child{margin:0}.evidence span{color:#708177}
+  #|.reason{color:#815e36;font-size:13px;overflow-wrap:anywhere}#visible{font-size:12px;color:#708177;margin-bottom:40px}#empty{padding:28px;text-align:center}
+  #|[hidden]{display:none!important}@media(max-width:700px){header,nav,main{padding-left:18px;padding-right:18px}header{padding-top:25px}h1{font-size:26px}
+  #|table,tbody{display:block}thead{display:none}tbody tr{display:block;padding:16px;border-bottom:1px solid #d4dcd5}tbody tr:last-child{border-bottom:0}
+  #|td{display:block;border:0;padding:8px 0}.photo{display:flow-root;min-width:0;width:100%}.evidence{min-width:0}td[data-label]::before{content:attr(data-label);display:block;font-size:12px;color:#708177;margin-bottom:5px}}
+  #|</style></head><body>
+
+///|
+let report_tail =
+  #|<script>
+  #|const rows=[...document.querySelectorAll('tbody tr')], search=document.getElementById('search');
+  #|let selected='all';
+  #|function filter(){
+  #|  const query=search.value.trim().toLocaleLowerCase();let visible=0;
+  #|  for(const row of rows){row.hidden=!(selected==='all'||row.dataset.status===selected)||!row.textContent.toLocaleLowerCase().includes(query);if(!row.hidden)visible++;}
+  #|  document.getElementById('visible').textContent='显示 '+visible+' / '+rows.length+' 张照片';
+  #|  document.getElementById('empty').hidden=visible!==0;
+  #|}
+  #|for(const button of document.querySelectorAll('[data-filter]'))button.addEventListener('click',()=>{
+  #|  selected=button.dataset.filter;for(const b of document.querySelectorAll('[data-filter]'))b.setAttribute('aria-pressed',String(b===button));filter();
+  #|});
+  #|for(const img of document.images)img.addEventListener('error',()=>img.hidden=true);
+  #|search.addEventListener('input',filter);filter();
+  #|</script></body></html>

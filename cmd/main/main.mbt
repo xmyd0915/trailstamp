@@ -6,6 +6,7 @@ let usage =
   #|  --max-gap SECONDS   largest interval to interpolate within a segment (default 120)
   #|  --format xmp|jpeg   write a PHOTO.jpg.xmp sidecar (default) or a new GPS-tagged JPEG
   #|  --photos DIR        process JPEGs in this directory and its subdirectories
+  #|  --report FILE.html  write an offline photo gallery with locations and skipped files
   #|Use a separate output folder for JPEG copies. Each photo produces one JSON status line.
 
 ///|
@@ -187,6 +188,7 @@ fn run(args : Array[String]) -> Unit raise {
   let tracks = []
   let photos : Array[PhotoInput] = []
   let mut photo_dir = ""
+  let mut report = ""
   let anchors = []
   let mut out = ""
   let mut offset = ""
@@ -207,6 +209,7 @@ fn run(args : Array[String]) -> Unit raise {
       match arg {
         "--track" => tracks.push(val)
         "--out" => out = val
+        "--report" => report = val
         "--photos" => {
           guard photo_dir.is_empty() else {
             fail("supply one --photos directory containing the camera folders")
@@ -257,8 +260,28 @@ fn run(args : Array[String]) -> Unit raise {
     guard !photos.is_empty() else {
       fail("photo directory contains no JPEG files")
     }
+    photos.sort_by_key(photo => photo.relative)
   }
   let (log, sources) = read_tracks(tracks)
+  if !report.is_empty() {
+    let error = new_report_path(report)
+    guard error.is_empty() else { fail(error) }
+    for photo in photos {
+      let output = output_path(
+        out,
+        photo.relative,
+        if jpeg {
+          ""
+        } else {
+          ".xmp"
+        },
+      )
+      guard !same_path(report, output) else {
+        fail("report and photo output must have different paths")
+      }
+    }
+  }
+  let results = []
   for input in photos {
     let photo = input.path
     let status : Json = try {
@@ -288,6 +311,7 @@ fn run(args : Array[String]) -> Unit raise {
       guard error.is_empty() else { fail(error) }
       let fields : Map[String, Json] = {
         "photo": Json::string(photo),
+        "relative": Json::string(input.relative),
         "utc": Json::string(iso_date(time.to_double())),
         "lat": Json::number(fix.lat),
         "lon": Json::number(fix.lon),
@@ -304,10 +328,25 @@ fn run(args : Array[String]) -> Unit raise {
     } catch {
       e => {
         exit_status(2)
-        { "photo": photo, "status": "skipped", "reason": describe_error(e) }
+        {
+          "photo": photo,
+          "relative": input.relative,
+          "status": "skipped",
+          "reason": describe_error(e),
+        }
       }
     }
     println(status.stringify())
+    if !report.is_empty() {
+      results.push(status)
+    }
+  }
+  if !report.is_empty() {
+    let error = save_output(
+      report,
+      @utf8.encode(render_report(results, report)),
+    )
+    guard error.is_empty() else { fail("saving report failed: " + error) }
   }
 }
 

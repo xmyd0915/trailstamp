@@ -57,6 +57,31 @@ extern "js" fn basename(path : String) -> String =
   #| path => process.getBuiltinModule('path').basename(path)
 
 ///|
+extern "js" fn report_link(report : String, photo : String) -> String =
+  #| (report, photo) => {
+  #|   const path = process.getBuiltinModule('path'), url = process.getBuiltinModule('url');
+  #|   const relative = path.relative(path.dirname(path.resolve(report)), path.resolve(photo));
+  #|   if (path.isAbsolute(relative)) return url.pathToFileURL(path.resolve(photo)).href;
+  #|   return './' + relative.split(path.sep).map(encodeURIComponent).join('/');
+  #| }
+
+///|
+extern "js" fn new_report_path(report : String) -> String =
+  #| report => {
+  #|   const fs = process.getBuiltinModule('fs');
+  #|   try { fs.lstatSync(report); return 'report already exists: ' + report; }
+  #|   catch (err) { return err.code === 'ENOENT' ? '' : err.message; }
+  #| }
+
+///|
+extern "js" fn same_path(a : String, b : String) -> Bool =
+  #| (a,b) => {
+  #|   const path = process.getBuiltinModule('path');
+  #|   a = path.resolve(a); b = path.resolve(b);
+  #|   return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+  #| }
+
+///|
 extern "js" fn scan_photos(
   root : String,
   output : String,
@@ -65,17 +90,15 @@ extern "js" fn scan_photos(
   #| (root, output, receive) => {
   #|   const fs = process.getBuiltinModule('fs'), path = process.getBuiltinModule('path');
   #|   try {
-  #|     // Resolve existing ancestors so output aliases are excluded on case-insensitive volumes too.
-  #|     const canonical = value => {
-  #|       let at = path.resolve(value), tail = [];
-  #|       while (!fs.existsSync(at)) { tail.unshift(path.basename(at)); at = path.dirname(at); }
-  #|       return path.join(fs.realpathSync(at), ...tail);
-  #|     };
-  #|     const source = canonical(root), dest = canonical(output);
+  #|     // File identity survives path case aliases; bigint retains full Windows file IDs.
+  #|     const source = fs.statSync(root, {bigint:true});
+  #|     const dest = fs.statSync(output, {bigint:true, throwIfNoEntry:false});
+  #|     const same = (a,b) => a.dev === b.dev && a.ino === b.ino;
+  #|     const exclude = dest && !same(source, dest);
   #|     const pending = [''];
   #|     while (pending.length) {
   #|       const relative = pending.pop(), current = path.join(root, relative);
-  #|       if (relative && canonical(current) === dest && source !== dest) continue;
+  #|       if (relative && exclude && same(fs.statSync(current, {bigint:true}), dest)) continue;
   #|       const entries = fs.readdirSync(current, {withFileTypes: true}).sort((a,b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   #|       for (const entry of entries) {
   #|         const child = path.join(relative, entry.name);

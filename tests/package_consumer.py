@@ -39,7 +39,11 @@ def verify():
             assert row["segment"] == 0 and row["window_ms"] == 11000, (target, row)
             assert abs(row["latitude"] - 36.44857532866836) < 2e-8
             assert abs(row["longitude"] + 116.85524490381854) < 2e-8
+        cli = subprocess.run(["moon", "run", "cmd/main", "--target", "js", "--", "--help"],
+                             cwd=library, check=True, capture_output=True, text=True, encoding="utf-8")
+        assert "--photos DIR" in cli.stdout and "--report FILE.html" in cli.stdout
     print("A separate JS and Wasm GC application located the Furnace Creek exposure using the packaged module.")
+    print("The packaged CLI compiled with directory input and offline report support.")
 
 
 if __name__ == "__main__":
