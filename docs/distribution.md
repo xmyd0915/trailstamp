@@ -15,3 +15,5 @@ TrailStamp 的自有源码采用 [MIT 许可证](../LICENSE)，版权人为 xmyd
 实拍验证使用 Exiv2 在固定提交 `95e9f03b7ffb95083900a0e19c9bfbb64d4ca29e` 中提供的 Furnace Creek 三张照片和一份轨迹。测试从上游下载并逐文件校验 SHA-256，不将这些文件收进发行包。双文件行程、命名空间变体和模拟相机目录均由这些固定输入在临时目录生成。[原始样本及上游许可](https://github.com/Exiv2/exiv2/tree/95e9f03b7ffb95083900a0e19c9bfbb64d4ca29e/test/data) · [摘要与下载入口](../tests/reference.py)
 
 ExifTool、Pillow 和 Fiona/GDAL 是测试时独立安装的读者，摄影者运行定位命令不需要安装它们。`python tests/package_consumer.py` 检查源码包里的 MIT 全文和文件清单，再在独立目录编译定位库与命令行。
+
+离线位置总览的 SVG 与页面代码由项目源码生成。`tests/browser.cjs` 是本项目的浏览器回归源码；运行该回归时另行安装 Playwright 和 Chromium，二者不随 TrailStamp 发行包提供，使用报告也不需要安装它们。

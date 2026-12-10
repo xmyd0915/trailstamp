@@ -37,6 +37,14 @@ moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --photos photo
 
 预览中的成功记录标为 `planned`，输出位置写在 `planned_jpeg` 或 `planned_sidecar` 中；页面显示“可定位”和计划路径。确认后去掉 `--dry-run`，并给报告换一个新文件名，再运行一次写出成品。重复的目标路径、已有输出和无法定位的照片都会列出原因。
 
+## 在结果页查看拍摄位置
+
+HTML 报告自动附带离线位置总览，预览和正式交付都可使用。点上的数字表示组内照片张数。点击一个点，列表会显示对应照片并跳到第一张；照片下方的“返回位置总览”可以回到视图，“清除位置选择”恢复整组列表。
+
+搜索文件名或切换“待处理”等状态时，点位和计数同步变化。同一位置及屏幕上邻近的位置合并显示，点击后可查看组内每一张照片；放大视图会重新分组。可以从空白处或照片点上拖动平移、按按钮缩放；聚焦视图后，方向键平移，`+` / `-` 缩放，`0` 容纳当前筛选中的全部位置。
+
+视图按经纬度显示相对位置，北方朝上；跨越 180° 经线的照片会排列在相邻区域。所有内容随 HTML 保存，不加载在线地图、道路或地形底图，也不上传照片。需要叠加地图或其他观测数据时，可使用下方的 GeoJSON 导出。
+
 ## 把照片位置交给 GIS
 
 `--geojson` 把成功定位的照片写成 RFC 7946 GeoJSON 点图层，GIS 软件可以按照片名、UTC 拍摄时刻和定位状态查阅。它也能与预览模式一起使用，此时只生成显式指定的报告和地图文件。
@@ -94,11 +102,11 @@ Furnace Creek 的三张照片可以由两份不同版本的 GPX 连续定位。�
 
 ## 在自己的 MoonBit 程序中定位
 
-在自己的项目目录安装定位库，再在所用的 `moon.pkg` 中导入 `"xmyd0915/trailstamp" @trail`。[MoonCakes API 文档](https://mooncakes.io/docs/xmyd0915/trailstamp@0.3.1)
+在自己的项目目录安装定位库，再在所用的 `moon.pkg` 中导入 `"xmyd0915/trailstamp" @trail`。[MoonCakes API 文档](https://mooncakes.io/docs/xmyd0915/trailstamp@0.4.0)
 
 ```sh
 moon update
-moon add xmyd0915/trailstamp@0.3.1
+moon add xmyd0915/trailstamp@0.4.0
 ```
 
 照片索引、旅行日志等程序可以把每个连续的轨迹段作为一组 `Fix` 传给 `TrackLog::new`，再把 UTC 毫秒时间传给 `locate_with_sources`。返回结果包含位置、原始轨迹段在数组中的索引和采样区间。随包示例使用 Furnace Creek 的两个实际 GPS 点，计算中间那张照片的位置。[完整示例](examples/library/main.mbt)
