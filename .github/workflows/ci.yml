@@ -21,6 +21,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Expose Windows archive utilities
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $gitRoot = Split-Path -Parent (Split-Path -Parent (Get-Command git).Source)
+          $gitUtilities = Join-Path $gitRoot 'usr/bin'
+          if (-not (Test-Path -LiteralPath (Join-Path $gitUtilities 'unzip.exe'))) {
+            throw 'Git for Windows unzip is required by the MoonBit setup action'
+          }
+          $gitUtilities | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - uses: hustcer/setup-moonbit@9199da0ab63ea0c0bab1dc15f03d76e17ed4f75f
         with:
           version: '1.0.0-rc1+3c0520448'
