@@ -128,7 +128,7 @@ fn render_position_map(rows : Array[Json]) -> String {
     )
   }
   out.write_string(
-    "</svg><p id=\"map-empty\" hidden>当前筛选中没有可定位照片。</p></div><div class=\"map-caption\"><p id=\"map-count\" aria-live=\"polite\"></p><p>点上数字为照片张数。点击查看照片；拖动平移，使用 + / − 缩放，0 显示全部。</p><p>位置示意不含地形与道路底图。</p></div><div class=\"map-selection\"><span id=\"map-selection\" aria-live=\"polite\"></span><button id=\"map-clear\" hidden>清除位置选择</button></div></section>",
+    "</svg><p id=\"map-empty\" hidden>当前筛选中没有可定位照片。</p></div><div class=\"map-caption\"><p id=\"map-count\" aria-live=\"polite\"></p><p>点上数字为照片张数，邻近位置合并显示。点击查看照片；拖动平移，使用 + / − 缩放，0 显示全部。</p><p>位置示意不含地形与道路底图。</p></div><div class=\"map-selection\"><span id=\"map-selection\" aria-live=\"polite\"></span><button id=\"map-clear\" hidden>清除位置选择</button></div></section>",
   )
   out.to_string()
 }
@@ -140,15 +140,40 @@ let map_controls =
 ///|
 let position_map_script =
   #|const map=document.getElementById('photo-map'), pins=[...document.querySelectorAll('.map-pin')];
-  #|let view=null,home=null,drag=null;
+  #|let view=null,home=null,drag=null,pendingPin=null;const matching=new Map();
+  #|function clusterPins(unit){
+  #|  const step=32*unit,cells=[],byCell=new Map();
+  #|  for(const pin of pins){pin.toggleAttribute('hidden',true);const ids=matching.get(pin)||[];if(!ids.length)continue;
+  #|    const x=Math.floor(Number(pin.dataset.plotX)/step),y=Math.floor(Number(pin.dataset.plotY)/step),key=x+','+y;
+  #|    let cell=byCell.get(key);if(!cell){cell={x,y,pins:[],index:cells.length};cells.push(cell);byCell.set(key,cell);}cell.pins.push(pin);
+  #|  }
+  #|  const parent=cells.map((_,i)=>i);function root(i){while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i];}return i;}
+  #|  // Adjacent occupied screen cells form a group. This catches every overlap
+  #|  // without comparing every pair of photographs in a dense location.
+  #|  for(const cell of cells)for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
+  #|    const near=byCell.get((cell.x+dx)+','+(cell.y+dy));if(near){const a=root(cell.index),b=root(near.index);if(a!==b)parent[Math.max(a,b)]=Math.min(a,b);}
+  #|  }
+  #|  const groups=new Map();for(const cell of cells){const key=root(cell.index);if(!groups.has(key))groups.set(key,[]);for(const pin of cell.pins)groups.get(key).push(pin);}
+  #|  for(const group of groups.values()){
+  #|    const leader=group[0],ids=[];
+  #|    for(const pin of group)for(const id of matching.get(pin))ids.push(id);
+  #|    leader.toggleAttribute('hidden',false);leader.dataset.activeRows=ids.join(',');leader.dataset.clusterSize=group.length;
+  #|    // Keep a real representative position: centroids of disjoint groups can overlap.
+  #|    leader.setAttribute('transform','translate('+leader.dataset.plotX+' '+leader.dataset.plotY+')');
+  #|    leader.querySelector('text').textContent=ids.length>99?'99+':String(ids.length);
+  #|    const label=ids.length+' 张照片 · '+group.length+' 个邻近位置：'+ids.map(id=>rows[Number(id)].querySelector('strong').textContent).join('、');
+  #|    leader.setAttribute('aria-label',label);leader.querySelector('title').textContent=label+(group.length===1?' · '+leader.dataset.lat+'°, '+leader.dataset.lon+'°':'');
+  #|  }
+  #|}
   #|function paintMap(){
   #|  if(!map||!view)return;map.setAttribute('viewBox',[view.x,view.y,view.w,view.h].join(' '));
   #|  const matrix=map.getScreenCTM();if(!matrix||!matrix.a)return;
   #|  const unit=1/Math.abs(matrix.a);
+  #|  clusterPins(unit);
   #|  for(const pin of pins){pin.querySelector('circle').setAttribute('r',14*unit);pin.querySelector('text').setAttribute('font-size',12*unit);}
   #|}
   #|function fitMap(){
-  #|  if(!map)return;const visible=pins.filter(p=>!p.hasAttribute('hidden'));if(!visible.length)return;
+  #|  if(!map)return;const visible=pins.filter(p=>(matching.get(p)||[]).length);if(!visible.length)return;
   #|  let x=Infinity,y=Infinity,right=-Infinity,bottom=-Infinity;
   #|  for(const pin of visible){const px=Number(pin.dataset.plotX),py=Number(pin.dataset.plotY);x=Math.min(x,px);y=Math.min(y,py);right=Math.max(right,px);bottom=Math.max(bottom,py);}const dx=right-x,dy=bottom-y;
   #|  const box=map.getBoundingClientRect(),aspect=box.width/Math.max(1,box.height);
@@ -156,13 +181,12 @@ let position_map_script =
   #|  view={x:x+dx/2-w/2,y:y+dy/2-h/2,w,h};home={...view};paintMap();
   #|}
   #|function updateMap(){
-  #|  if(!map)return;let photos=0,locations=0;
-  #|  for(const pin of pins){const ids=pin.dataset.rows.split(',').filter(id=>!rows[Number(id)].hidden);pin.toggleAttribute('hidden',ids.length===0);pin.querySelector('text').textContent=ids.length;
-  #|    if(ids.length){photos+=ids.length;locations++;const label=ids.length+' 张照片：'+ids.map(id=>rows[Number(id)].querySelector('strong').textContent).join('、');pin.setAttribute('aria-label',label);pin.querySelector('title').textContent=label+' · '+pin.dataset.lat+'°, '+pin.dataset.lon+'°';}}
+  #|  if(!map)return;let photos=0,locations=0;matching.clear();
+  #|  for(const pin of pins){const ids=pin.dataset.rows.split(',').filter(id=>!rows[Number(id)].hidden);matching.set(pin,ids);pin.toggleAttribute('hidden',ids.length===0);if(ids.length){photos+=ids.length;locations++;}}
   #|  document.getElementById('map-count').textContent=photos+' 张照片 · '+locations+' 个位置';
   #|  document.getElementById('map-empty').hidden=photos!==0;map.style.visibility=photos?'visible':'hidden';
   #|  document.getElementById('map-clear').hidden=picked===null;
-  #|  document.getElementById('map-selection').textContent=picked===null?'':'已选择一个拍摄位置';
+  #|  document.getElementById('map-selection').textContent=picked===null?'':'已按拍摄位置筛选';paintMap();
   #|}
   #|function zoomMap(factor){
   #|  if(!view||!home)return;const w=Math.max(home.w/128,Math.min(home.w*16,view.w*factor)),h=w*view.h/view.w;
@@ -173,8 +197,9 @@ let position_map_script =
   #|  document.getElementById('map-zoom-out').addEventListener('click',()=>zoomMap(2));
   #|  document.getElementById('map-fit').addEventListener('click',fitMap);
   #|  document.getElementById('map-clear').addEventListener('click',()=>{picked=null;filter();fitMap();});
-  #|  for(const pin of pins)pin.addEventListener('click',event=>{
-  #|    event.preventDefault();picked=new Set(pin.dataset.rows.split(','));filter();
+  #|  map.addEventListener('click',event=>{
+  #|    const pin=event.detail===0?event.target.closest('.map-pin'):pendingPin;pendingPin=null;event.preventDefault();if(!pin)return;
+  #|    picked=new Set((pin.dataset.activeRows||pin.dataset.rows).split(','));filter();
   #|    const row=rows.find((r,i)=>picked.has(String(i))&&!r.hidden);if(row){row.scrollIntoView({block:'center'});row.focus({preventScroll:true});}
   #|  });
   #|  map.addEventListener('keydown',event=>{
@@ -184,15 +209,16 @@ let position_map_script =
   #|    else if(event.key==='ArrowUp'){view.y-=view.h*.15;paintMap();}else if(event.key==='ArrowDown'){view.y+=view.h*.15;paintMap();}else return;event.preventDefault();
   #|  });
   #|  map.addEventListener('pointerdown',event=>{
-  #|    if(event.button!==0||event.target.closest('.map-pin')||!view||drag)return;
-  #|    drag={id:event.pointerId,x:event.clientX,y:event.clientY,view:{...view},inverse:map.getScreenCTM().inverse()};map.setPointerCapture(event.pointerId);event.preventDefault();
+  #|    if(event.button!==0||event.isPrimary===false||!view||drag)return;
+  #|    pendingPin=null;drag={id:event.pointerId,x:event.clientX,y:event.clientY,view:{...view},inverse:map.getScreenCTM().inverse(),pin:event.target.closest('.map-pin'),moved:false};map.setPointerCapture(event.pointerId);event.preventDefault();
   #|  });
   #|  map.addEventListener('pointermove',event=>{
   #|    if(!drag||drag.id!==event.pointerId)return;
+  #|    if(!drag.moved&&Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<=5)return;drag.moved=true;
   #|    const a=new DOMPoint(drag.x,drag.y).matrixTransform(drag.inverse),b=new DOMPoint(event.clientX,event.clientY).matrixTransform(drag.inverse);
   #|    view={...drag.view,x:drag.view.x-(b.x-a.x),y:drag.view.y-(b.y-a.y)};paintMap();
   #|  });
-  #|  function stopDrag(event){if(drag&&drag.id===event.pointerId){drag=null;if(map.hasPointerCapture(event.pointerId))map.releasePointerCapture(event.pointerId);}}
+  #|  function stopDrag(event){if(drag&&drag.id===event.pointerId){pendingPin=event.type==='pointerup'&&!drag.moved?drag.pin:null;drag=null;if(map.hasPointerCapture(event.pointerId))map.releasePointerCapture(event.pointerId);}}
   #|  map.addEventListener('pointerup',stopDrag);map.addEventListener('pointercancel',stopDrag);map.addEventListener('lostpointercapture',()=>drag=null);
   #|  new ResizeObserver(()=>fitMap()).observe(map);
   #|}

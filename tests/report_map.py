@@ -66,6 +66,7 @@ def check_map(folder, work, run):
     assert xs[0] < xs[2] < xs[1]
     poles = controlled("pole", [(90, -120), (90, 0), (90, 150)])
     assert len(poles.pins) == 1, "all longitudes at the pole identify the same place"
+    controlled("nearby", [(35, 140), (35.00001, 140.00001), (36, 141)])
     empty = root / "empty.html"
     run("--track", folder / "FurnaceCreekInn.gpx", "--offset", "-07:00",
         "--out", root / "empty-output", "--report", empty, *photos, code=2)
