@@ -84,10 +84,15 @@ const {chromium} = require(process.env.TRAILSTAMP_PLAYWRIGHT || 'playwright');
     }
     await page.setViewportSize({width: 390, height: 844});
     await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
+    // Viewport resizing and ResizeObserver delivery complete on different frames.
+    await page.waitForFunction(() => {
+      const pin = document.querySelector('.map-pin:not([hidden]) circle');
+      return pin && Math.abs(pin.getBoundingClientRect().width - 28) <= 1;
+    });
     const size = await page.locator('.map-pin circle').first().evaluate(el => {
       const b=el.getBoundingClientRect();return b.width;
     });
-    assert.ok(size >= 27 && size <= 29, 'markers must remain usable on a narrow display');
+    assert.ok(size >= 27 && size <= 29, 'markers must remain usable on a narrow display; actual diameter: '+size);
     if (process.env.TRAILSTAMP_SCREENSHOTS) await page.screenshot({path: path.join(process.env.TRAILSTAMP_SCREENSHOTS, 'mobile.png'), fullPage: true});
     await open('same-position.html');
     assert.equal(await pins(), 1);
