@@ -21,17 +21,32 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Expose Windows archive utilities
+      - name: Install pinned MoonBit on Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $gitRoot = Split-Path -Parent (Split-Path -Parent (Get-Command git).Source)
-          $gitUtilities = Join-Path $gitRoot 'usr/bin'
-          if (-not (Test-Path -LiteralPath (Join-Path $gitUtilities 'unzip.exe'))) {
-            throw 'Git for Windows unzip is required by the MoonBit setup action'
-          }
-          $gitUtilities | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $ErrorActionPreference = 'Stop'
+          $toolchainRoot = Join-Path $env:RUNNER_TEMP 'moonbit'
+          $compilerZip = Join-Path $env:RUNNER_TEMP 'moonbit.zip'
+          $coreZip = Join-Path $env:RUNNER_TEMP 'moonbit-core.zip'
+          curl.exe --fail --location --retry 3 --output $compilerZip 'https://cli.moonbitlang.com/binaries/1.0.0-rc1%2B3c0520448/moonbit-windows-x86_64.zip'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          curl.exe --fail --location --retry 3 --output $coreZip 'https://cli.moonbitlang.com/cores/core-1.0.0-rc1%2B3c0520448.zip'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash -LiteralPath $compilerZip -Algorithm SHA256).Hash -ne '6f2d0b32a2327decbcee14b39bd037c831ab055b6faf5bb9d1afe5db28fda0ab') { throw 'Compiler archive checksum mismatch' }
+          if ((Get-FileHash -LiteralPath $coreZip -Algorithm SHA256).Hash -ne '77e1b9c73a9aba7bfa7a5c06687ba7ab2335305c8328e168bdc25d9f6237a08c') { throw 'Core archive checksum mismatch' }
+          Expand-Archive -LiteralPath $compilerZip -DestinationPath $toolchainRoot
+          Expand-Archive -LiteralPath $coreZip -DestinationPath (Join-Path $toolchainRoot 'lib') -Force
+          $env:MOON_HOME = $toolchainRoot
+          $env:PATH = (Join-Path $toolchainRoot 'bin') + ';' + $env:PATH
+          moon -C (Join-Path $toolchainRoot 'lib/core') bundle --warn-list -a --all
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          moon -C (Join-Path $toolchainRoot 'lib/core') bundle --warn-list -a --target wasm-gc --quiet
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "MOON_HOME=$toolchainRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          (Join-Path $toolchainRoot 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - uses: hustcer/setup-moonbit@9199da0ab63ea0c0bab1dc15f03d76e17ed4f75f
+        if: runner.os != 'Windows'
         with:
           version: '1.0.0-rc1+3c0520448'
           core-version: '1.0.0-rc1+3c0520448'
