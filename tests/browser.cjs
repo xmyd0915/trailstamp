@@ -1,0 +1,110 @@
+// Exercise the delivered local HTML, using an independently installed Playwright.
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const {pathToFileURL} = require('node:url');
+const {chromium} = require(process.env.TRAILSTAMP_PLAYWRIGHT || 'playwright');
+
+(async () => {
+  const root = path.resolve(process.argv[2]);
+  const browser = await chromium.launch({headless: true,
+    ...(process.env.TRAILSTAMP_BROWSER ? {executablePath: process.env.TRAILSTAMP_BROWSER} : {})});
+  const failures = [], network = [];
+  try {
+    const context = await browser.newContext({viewport: {width: 1280, height: 900}});
+    const page = await context.newPage();
+    page.on('pageerror', error => failures.push(error.message));
+    page.on('request', request => {if (/^https?:/.test(request.url())) network.push(request.url());});
+    const open = async name => {
+      await page.goto(pathToFileURL(path.join(root, name)).href);
+      if (await page.locator('#photo-map').count()) {
+        await page.waitForFunction(() => {
+          const pin = document.querySelector('.map-pin circle');
+          return pin && Math.abs(Number(pin.getAttribute('r')) * pin.getScreenCTM().a - 14) < .1;
+        });
+      }
+    };
+    const visible = () => page.locator('tbody tr:not([hidden])').count();
+    const pins = () => page.locator('.map-pin:not([hidden])').count();
+    const view = () => page.locator('#photo-map').getAttribute('viewBox').then(s => s.split(' ').map(Number));
+    await open('preview.html');
+    assert.equal(await visible(), 4); assert.equal(await pins(), 3);
+    const labelSize = await page.locator('.map-pin text').first().evaluate(el => {
+      const box=el.getBoundingClientRect();return {width:box.width,height:box.height,font:el.getAttribute('font-size')};
+    });
+    assert.ok(labelSize.height >= 8 && labelSize.height <= 20, JSON.stringify(labelSize));
+    await page.locator('.map-pin').first().screenshot({path:path.join(root,'marker.png')});
+    const initial = await view();
+    await page.locator('#map-zoom-in').click();
+    assert.ok((await view())[2] < initial[2] * .51);
+    await page.locator('#photo-map').focus();
+    await page.keyboard.press('ArrowRight');
+    const moved = await view(); assert.ok(moved[0] > initial[0]);
+    await page.keyboard.press('0');
+    assert.ok(Math.abs((await view())[2] - initial[2]) < 1e-9);
+    await page.locator('.map-pin').first().click();
+    assert.equal(await visible(), 1); assert.equal(await pins(), 1);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'photo-0');
+    await page.locator('#photo-0 .map-return').click();
+    assert.ok(page.url().endsWith('#map-title'));
+    await page.locator('#map-clear').click();
+    assert.equal(await visible(), 4); assert.equal(await pins(), 3);
+    await page.locator('#search').fill('Inn2');
+    assert.equal(await visible(), 1); assert.equal(await pins(), 1);
+    await page.locator('.map-pin:not([hidden])').click();
+    await page.locator('#search').fill('no such photograph');
+    assert.equal(await visible(), 0); assert.equal(await pins(), 0);
+    assert.equal(await page.locator('#map-clear').isVisible(), true);
+    await page.locator('#map-clear').click();
+    await page.locator('#search').fill('');
+    await page.locator('[data-filter="skipped"]').click();
+    assert.equal(await visible(), 1); assert.equal(await pins(), 0);
+    assert.equal(await page.locator('#map-empty').isVisible(), true);
+    await page.locator('[data-filter="all"]').click();
+    await page.locator('#map-fit').click();
+    await page.locator('#photo-map').scrollIntoViewIfNeeded();
+    const bounds = await page.locator('#photo-map').boundingBox();
+    const beforeDrag = await view();
+    await page.mouse.move(bounds.x+35, bounds.y+35);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x+95, bounds.y+65, {steps: 5});
+    const duringDrag = await view();
+    assert.ok(duringDrag[0] < beforeDrag[0]);
+    await page.locator('#photo-map').dispatchEvent('pointercancel', {pointerId: 1});
+    await page.mouse.move(bounds.x+120, bounds.y+100);
+    await page.mouse.up();
+    assert.deepEqual(await view(), duringDrag);
+    assert.equal(await visible(), 4, 'dragging must not select a photograph');
+    await page.locator('#map-fit').click();
+    if (process.env.TRAILSTAMP_SCREENSHOTS) {
+      const labels = await page.locator('.map-pin text').evaluateAll(elements => elements.map(el => ({text:el.textContent,height:el.getBoundingClientRect().height,font:el.getAttribute('font-size')})));
+      assert.ok(labels.every(label => label.height >= 8 && label.height <= 20), JSON.stringify(labels));
+      fs.mkdirSync(process.env.TRAILSTAMP_SCREENSHOTS, {recursive: true});
+      await page.screenshot({path: path.join(process.env.TRAILSTAMP_SCREENSHOTS, 'desktop.png'), fullPage: true});
+    }
+    await page.setViewportSize({width: 390, height: 844});
+    await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
+    const size = await page.locator('.map-pin circle').first().evaluate(el => {
+      const b=el.getBoundingClientRect();return b.width;
+    });
+    assert.ok(size >= 27 && size <= 29, 'markers must remain usable on a narrow display');
+    if (process.env.TRAILSTAMP_SCREENSHOTS) await page.screenshot({path: path.join(process.env.TRAILSTAMP_SCREENSHOTS, 'mobile.png'), fullPage: true});
+    await open('same-position.html');
+    assert.equal(await pins(), 1);
+    await page.locator('.map-pin').focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await visible(), 3, 'all photographs at one position remain accessible');
+    assert.equal(await page.locator('#map-clear').isVisible(), true);
+    await open('dateline.html');
+    assert.equal(await pins(), 3);
+    assert.ok(Number(await page.locator('#photo-map').getAttribute('data-longitude-span')) < 1,
+      'the overview must stay near the date line');
+    await open('pole.html');
+    assert.equal(await pins(), 1);
+    await open('empty.html');
+    assert.equal(await page.locator('#photo-map').count(), 0);
+    assert.equal(await page.locator('#map-empty').isVisible(), true);
+    assert.deepEqual(failures, []); assert.deepEqual(network, []);
+    console.log('Chromium: point selection, grouped photos, search/status filters, zoom, keyboard, drag cancellation, mobile and empty reports passed; zero HTTP requests.');
+  } finally {await browser.close();}
+})().catch(error => {console.error(error);process.exitCode=1;});

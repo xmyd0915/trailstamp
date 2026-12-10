@@ -40,3 +40,11 @@ jobs:
       - if: runner.os != 'Linux'
         run: python tests/reference.py --pixels --gis
       - run: python tests/package_consumer.py
+      - name: Check offline report in Chromium
+        if: runner.os == 'Linux'
+        env:
+          NODE_PATH: ${{ runner.temp }}/trailstamp-browser/node_modules
+        run: |
+          npm install --prefix "$RUNNER_TEMP/trailstamp-browser" --no-save playwright@1.62.1
+          node "$RUNNER_TEMP/trailstamp-browser/node_modules/playwright/cli.js" install --with-deps chromium
+          python tests/report_map.py --browser node tests/browser.cjs

@@ -18,3 +18,38 @@ test "camera filenames and parser messages are escaped as report content" {
   assert_true(page.contains("&amp;&quot;.jpg"))
   assert_true(page.contains("1 张照片 · 0 张已定位 · 1 张待处理"))
 }
+
+///|
+test "date line aliases and polar longitudes share a photo location" {
+  let page = render_report(
+    [
+      { "status": "planned", "lat": 0, "lon": -180 },
+      { "status": "planned", "lat": 0, "lon": 180 },
+      { "status": "planned", "lat": 90, "lon": -120 },
+      { "status": "planned", "lat": 90, "lon": 150 },
+    ],
+    "index.html",
+  )
+  assert_true(page.contains("data-rows=\"0,1\""))
+  assert_true(page.contains("data-rows=\"2,3\""))
+}
+
+///|
+test "map names stay text and skipped photos have no markers" {
+  let page = render_report(
+    [
+      {
+        "status": "planned",
+        "lat": 35,
+        "lon": 140,
+        "relative": "<script>bad</script>\"&",
+      },
+      { "status": "skipped", "lat": 35, "lon": 140, "relative": "bad.jpg" },
+    ],
+    "index.html",
+  )
+  assert_true(page.contains("data-rows=\"0\""))
+  assert_true(!page.contains("data-rows=\"0,1\""))
+  assert_true(!page.contains("<script>bad</script>"))
+  assert_true(page.contains("&lt;script&gt;bad&lt;/script&gt;&quot;&amp;"))
+}

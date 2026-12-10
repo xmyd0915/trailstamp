@@ -12,10 +12,13 @@ class Report(HTMLParser):
         super().__init__()
         self.rows = []
         self.links = []
+        self.ids = set()
         self.feed(html)
 
     def handle_starttag(self, tag, attributes):
         attributes = dict(attributes)
+        if "id" in attributes:
+            self.ids.add(attributes["id"])
         if tag == "tr" and "data-status" in attributes:
             self.rows.append(attributes["data-status"])
         if tag in ("a", "img"):
@@ -62,7 +65,10 @@ def check_batch(folder, work, run, jpeg_parts):
     assert "损坏.JPG" in html and "照片 &amp; journey" in html
     for link in page.links:
         url = urlsplit(link)
-        assert url.scheme not in ("http", "https") and not url.fragment, link
+        assert url.scheme not in ("http", "https"), link
+        if url.fragment:
+            assert not url.path and url.fragment in page.ids, link
+            continue
         target = Path(url2pathname(url.path)) if url.scheme == "file" else report.parent / unquote(url.path)
         assert target.is_file(), link
     assert any("%23" in link and "%25" in link for link in page.links)

@@ -32,6 +32,9 @@ def check_preview(folder, work, run):
     assert "打开定位副本" not in html and "尚未写出照片" in html
     for link in page.links:
         url = urlsplit(link)
+        if url.fragment:
+            assert not url.path and url.fragment in page.ids, link
+            continue
         target = Path(url2pathname(url.path)) if url.scheme == "file" else report.parent / unquote(url.path)
         assert target.is_file(), link
     delivered = run(*args, code=2)

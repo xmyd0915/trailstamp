@@ -14,6 +14,7 @@ from preview import check_preview
 from geojson import check_geojson
 from output_paths import check_output_paths
 from namespaces import check_namespaces
+from report_map import check_map
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = "https://raw.githubusercontent.com/Exiv2/exiv2/95e9f03b7ffb95083900a0e19c9bfbb64d4ca29e/test/data/"
@@ -43,6 +44,15 @@ def read_xmp(path):
     n, d = map(int, data["GPSAltitude"].split("/"))
     altitude = n / d * (-1 if data["GPSAltitudeRef"] == "1" else 1)
     return coordinate(data["GPSLatitude"]), coordinate(data["GPSLongitude"]), altitude, data["GPSTimeStamp"]
+
+
+def download_samples(folder):
+    folder.mkdir()
+    for name, expected in HASHES.items():
+        with urlopen(Request(UPSTREAM + name, headers={"User-Agent": "TrailStamp reference test"}), timeout=30) as reply:
+            data = reply.read()
+        assert hashlib.sha256(data).hexdigest() == expected, name
+        (folder / name).write_bytes(data)
 
 
 def run(*args, code=0):
@@ -317,6 +327,7 @@ def verify(folder, work, exiftool=None, pixels=False, gis=False):
     check_preview(folder, work, run)
     check_geojson(folder, work, run, EXPECTED, gis=gis)
     check_output_paths(folder, work, run)
+    check_map(folder, work, run)
     jpeg_out = work / "tagged-photos"
     jpeg_args = ["--track", track, "--offset", "-08:00", "--out", jpeg_out, "--format", "jpeg", *photos]
     located = run(*jpeg_args)
@@ -365,8 +376,5 @@ if __name__ == "__main__":
             folder = args.samples.resolve()
         else:
             folder = work / "samples"
-            folder.mkdir()
-            for name in HASHES:
-                with urlopen(Request(UPSTREAM + name, headers={"User-Agent":"TrailStamp reference test"}), timeout=30) as reply:
-                    (folder/name).write_bytes(reply.read())
+            download_samples(folder)
         verify(folder, work, args.exiftool, pixels=args.pixels, gis=args.gis)

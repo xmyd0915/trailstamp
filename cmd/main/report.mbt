@@ -1,11 +1,11 @@
 ///|
 fn html(text : String) -> String {
   text
-  .replace(old="&", new="&amp;")
-  .replace(old="<", new="&lt;")
-  .replace(old=">", new="&gt;")
-  .replace(old="\"", new="&quot;")
-  .replace(old="'", new="&#39;")
+  .replace_all(old="&", new="&amp;")
+  .replace_all(old="<", new="&lt;")
+  .replace_all(old=">", new="&gt;")
+  .replace_all(old="\"", new="&quot;")
+  .replace_all(old="'", new="&#39;")
 }
 
 ///|
@@ -51,13 +51,17 @@ fn render_report(
 ) -> String {
   let mut located = 0
   let table = StringBuilder()
-  for row in rows {
+  for index, row in rows {
     let source = text_field(row, "photo")
     let label = text_field(row, "relative")
     let state = text_field(row, "status")
     let planned = state == "planned"
     let ok = state == "located" || planned
-    table.write_string("<tr data-status=\"" + state + "\"><td class=\"photo\">")
+    table.write_string(
+      "<tr id=\"photo-\{index}\" tabindex=\"-1\" data-status=\"" +
+      state +
+      "\"><td class=\"photo\">",
+    )
     if ok {
       located += 1
       let jpeg = text_field(row, "jpeg")
@@ -93,6 +97,11 @@ fn render_report(
         (jpeg, "打开定位副本")
       }
       table.write_string(anchor(report, target, caption))
+    }
+    if ok {
+      table.write_string(
+        "<small><a class=\"map-return\" href=\"#map-title\">返回位置总览</a></small>",
+      )
     }
     table.write_string("</div></td>")
     if ok {
@@ -176,11 +185,15 @@ fn render_report(
   "<button data-filter=\"\{success_filter}\" aria-pressed=\"false\">\{caption} \{located}</button>" +
   "<button data-filter=\"skipped\" aria-pressed=\"false\">待处理 \{skipped}</button></div>" +
   "<label>搜索<input id=\"search\" type=\"search\" placeholder=\"文件名或原因\"></label></nav>" +
-  "<main><div class=\"table-scroll\"><table><thead><tr><th>照片</th><th>状态与拍摄时刻 · UTC</th><th>纬度 / 经度 · WGS 84</th><th>定位依据 · UTC</th></tr></thead><tbody>" +
+  "<main>" +
+  render_position_map(rows) +
+  "<div class=\"table-scroll\"><table><thead><tr><th>照片</th><th>状态与拍摄时刻 · UTC</th><th>纬度 / 经度 · WGS 84</th><th>定位依据 · UTC</th></tr></thead><tbody>" +
   table.to_string() +
   "</tbody></table></div><p id=\"empty\" hidden>没有符合筛选条件的照片。</p>" +
   "<p id=\"visible\" aria-live=\"polite\"></p></main>" +
-  report_tail
+  report_tail +
+  position_map_script +
+  "search.addEventListener('input',filter);filter();fitMap();</script></body></html>"
 }
 
 ///|
@@ -208,25 +221,27 @@ let report_head =
   #|time{display:block;font-size:12px;white-space:nowrap;color:#536a62;font-variant-numeric:tabular-nums}.coordinates{font-size:13px;font-variant-numeric:tabular-nums}
   #|.coordinates>span{display:block}.evidence{font-size:12px;min-width:205px}.evidence p{margin:0 0 12px}.evidence p:last-child{margin:0}.evidence span{color:#708177}
   #|.reason{color:#815e36;font-size:13px;overflow-wrap:anywhere}#visible{font-size:12px;color:#708177;margin-bottom:40px}#empty{padding:28px;text-align:center}
+  #|.position-map{margin-bottom:24px;border:1px solid #d4dcd5;border-radius:6px;background:white;overflow:hidden}.map-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:18px 22px}.map-heading h2{font-size:18px;margin:0}.map-heading p{font-size:12px;color:#708177;margin:2px 0 0}.map-controls{display:flex;gap:6px}.map-controls button{padding:5px 12px}.map-frame{position:relative;background:#edf2ec;border-block:1px solid #dce5dc}.map-north{position:absolute;right:18px;top:12px;color:#63786e;font-size:12px;pointer-events:none}
+  #|#photo-map{display:block;width:100%;height:340px;touch-action:none;cursor:grab}#photo-map:active{cursor:grabbing}#photo-map:focus-visible{outline:3px solid #bb7938;outline-offset:-3px}.map-pin{cursor:pointer;outline:none}.map-pin circle{fill:#245748;stroke:#fff;stroke-width:2;vector-effect:non-scaling-stroke}.map-pin text{fill:white;font-weight:600;pointer-events:none}.map-pin:hover circle,.map-pin:focus-visible circle{fill:#a2672f;stroke:#744919;stroke-width:3}.map-caption{padding:12px 22px;color:#667a70;font-size:12px}.map-caption p{margin:0 0 3px}#map-count{font-weight:600;color:#345a4a}.map-selection{padding:0 22px 14px;display:flex;gap:14px;align-items:center;font-size:12px}.map-selection:has(button[hidden]){display:none}#map-empty{padding:24px;margin:0;color:#708177}.map-frame #map-empty{position:absolute;inset:0;display:grid;place-content:center}tbody tr:focus{outline:3px solid #bb7938;outline-offset:-3px}
   #|[hidden]{display:none!important}@media(max-width:700px){header,nav,main{padding-left:18px;padding-right:18px}header{padding-top:25px}h1{font-size:26px}
   #|table,tbody{display:block}thead{display:none}tbody tr{display:block;padding:16px;border-bottom:1px solid #d4dcd5}tbody tr:last-child{border-bottom:0}
   #|td{display:block;border:0;padding:8px 0}.photo{display:flow-root;min-width:0;width:100%}.evidence{min-width:0}td[data-label]::before{content:attr(data-label);display:block;font-size:12px;color:#708177;margin-bottom:5px}}
+  #|@media(max-width:700px){#photo-map{height:260px}.map-heading,.map-caption{padding-left:14px;padding-right:14px}.map-controls button{padding:5px 10px}.map-selection{padding-left:14px;padding-right:14px}}
   #|</style></head><body>
 
 ///|
 let report_tail =
   #|<script>
   #|const rows=[...document.querySelectorAll('tbody tr')], search=document.getElementById('search');
-  #|let selected='all';
+  #|let selected='all',picked=null;
   #|function filter(){
   #|  const query=search.value.trim().toLocaleLowerCase();let visible=0;
-  #|  for(const row of rows){row.hidden=!(selected==='all'||row.dataset.status===selected)||!row.textContent.toLocaleLowerCase().includes(query);if(!row.hidden)visible++;}
+  #|  for(const [i,row] of rows.entries()){row.hidden=!(selected==='all'||row.dataset.status===selected)||!row.textContent.toLocaleLowerCase().includes(query)||(picked!==null&&!picked.has(String(i)));if(!row.hidden)visible++;}
   #|  document.getElementById('visible').textContent='显示 '+visible+' / '+rows.length+' 张照片';
   #|  document.getElementById('empty').hidden=visible!==0;
+  #|  updateMap();
   #|}
   #|for(const button of document.querySelectorAll('[data-filter]'))button.addEventListener('click',()=>{
   #|  selected=button.dataset.filter;for(const b of document.querySelectorAll('[data-filter]'))b.setAttribute('aria-pressed',String(b===button));filter();
   #|});
   #|for(const img of document.images)img.addEventListener('error',()=>img.hidden=true);
-  #|search.addEventListener('input',filter);filter();
-  #|</script></body></html>

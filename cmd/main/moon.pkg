@@ -5,6 +5,7 @@ import {
   "shencangsheng513/moonmeta" @meta,
   "moonbitlang/core/env",
   "moonbitlang/core/math",
+  "moonbitlang/core/cmp",
   "moonbitlang/core/string",
   "moonbitlang/core/encoding/utf8",
 }
