@@ -58,7 +58,7 @@ def verify_mac_volumes():
                                               ("exfat", "ExFAT", False)):
         image, mount = scratch / (name + ".sparseimage"), scratch / name
         assert image.parent == scratch and mount.parent == scratch
-        subprocess.run(["hdiutil", "create", "-size", "256m", "-type", "SPARSE",
+        subprocess.run(["hdiutil", "create", "-verbose", "-size", "256m", "-type", "SPARSE",
                         "-fs", filesystem, "-volname", "TrailStampTest", str(image)], check=True)
         attached = False
         try:

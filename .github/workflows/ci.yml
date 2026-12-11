@@ -65,9 +65,6 @@ jobs:
       - if: runner.os != 'Linux'
         run: python tests/reference.py --pixels --gis
       - run: python tests/package_consumer.py
-      - name: Check complete delivery on macOS volume formats
-        if: runner.os == 'macOS'
-        run: python tests/platforms.py
       - name: Check offline report across browser engines
         shell: bash
         env:
@@ -77,3 +74,6 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/trailstamp-browser" --no-save playwright@1.62.1
           node "$RUNNER_TEMP/trailstamp-browser/node_modules/playwright/cli.js" install --with-deps chromium firefox webkit
           python tests/report_map.py --engines chromium firefox webkit --browser node tests/browser.cjs
+      - name: Check complete delivery on macOS volume formats
+        if: runner.os == 'macOS' && !cancelled()
+        run: python tests/platforms.py

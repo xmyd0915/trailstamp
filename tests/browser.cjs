@@ -67,12 +67,15 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
     await page.locator('#photo-map').scrollIntoViewIfNeeded();
     const bounds = await page.locator('#photo-map').boundingBox();
     const beforeDrag = await view();
+    await page.locator('#photo-map').evaluate(el => el.addEventListener('pointerdown',
+      event => el.dataset.testPointerId=String(event.pointerId),{once:true}));
     await page.mouse.move(bounds.x+35, bounds.y+35);
     await page.mouse.down();
     await page.mouse.move(bounds.x+95, bounds.y+65, {steps: 5});
     const duringDrag = await view();
     assert.ok(duringDrag[0] < beforeDrag[0]);
-    await page.locator('#photo-map').dispatchEvent('pointercancel', {pointerId: 1});
+    const pointerId=Number(await page.locator('#photo-map').getAttribute('data-test-pointer-id'));
+    await page.locator('#photo-map').dispatchEvent('pointercancel', {pointerId});
     await page.mouse.move(bounds.x+120, bounds.y+100);
     await page.mouse.up();
     assert.deepEqual(await view(), duringDrag);
