@@ -1,5 +1,6 @@
 """Check offline position overviews against actual CLI and GeoJSON output."""
 import json
+import shutil
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -72,6 +73,27 @@ def check_map(folder, work, run):
         "--out", root / "empty-output", "--report", empty, *photos, code=2)
     no_positions = MapReport(empty.read_text(encoding="utf-8"))
     assert not no_positions.pins and "map-empty" in no_positions.ids
+    # Generate a real delivery, then relocate its entire directory tree.
+    staging = root / "移交前 café #%"
+    names = ["相机 A/café # 1%.jpg", "相机 B/café # 1%.jpg", "相机 B/第二天/e\u0301 & 海边.jpeg"]
+    for photo, name in zip(photos, names):
+        target = staging / "原照片" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(photo, target)
+    track = staging / "轨迹 # %.gpx"
+    shutil.copyfile(folder / "FurnaceCreekInn.gpx", track)
+    report = staging / "浏览" / "索引 #%.html"
+    delivered = run("--track", track, "--offset", "-08:00", "--photos", staging / "原照片",
+                    "--out", staging / "成品照片", "--format", "jpeg", "--report", report,
+                    "--geojson", staging / "浏览" / "位置 #%.geojson")
+    assert len(delivered) == 3 and all(row["status"] == "located" for row in delivered)
+    moved = root / "已移动 & cafe\u0301 #%"
+    assert staging.resolve().parent == root.resolve() and moved.resolve().parent == root.resolve()
+    staging.rename(moved)
+    portable = {"report": (moved / report.relative_to(staging)).relative_to(root).as_posix(),
+                "photos": [(moved / Path(row["jpeg"]).relative_to(staging)).relative_to(root).as_posix()
+                           for row in delivered]}
+    (root / "portable.json").write_text(json.dumps(portable, ensure_ascii=False), encoding="utf-8")
     (root / "expected.json").write_text(json.dumps(rows), encoding="utf-8")
     print("Offline overview matches real GeoJSON positions; coincident photos, dateline, poles and empty results checked.")
     return root
@@ -81,12 +103,15 @@ if __name__ == "__main__":
     import argparse
     import tempfile
     import subprocess
+    import os
     from reference import run, download_samples, HASHES
     import hashlib
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--samples", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--browser", nargs="+")
+    parser.add_argument("--engines", nargs="+", default=["chromium"],
+                        choices=["chromium", "firefox", "webkit"])
     args = parser.parse_args()
     def verify(work):
         samples = args.samples.resolve() if args.samples else work / "samples"
@@ -95,8 +120,9 @@ if __name__ == "__main__":
         for name, digest in HASHES.items():
             assert hashlib.sha256((samples / name).read_bytes()).hexdigest() == digest, name
         root = check_map(samples, work, run)
-        if args.browser:
-            subprocess.run([*args.browser, str(root)], check=True)
+        for engine in args.engines if args.browser else []:
+            subprocess.run([*args.browser, str(root)], check=True,
+                           env={**os.environ, "TRAILSTAMP_ENGINE": engine})
             from PIL import Image
             with Image.open(root / "marker.png") as image:
                 assert image.mode in ("RGB", "RGBA"), image.mode

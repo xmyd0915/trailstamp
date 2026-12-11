@@ -3,11 +3,13 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 const {pathToFileURL} = require('node:url');
-const {chromium} = require(process.env.TRAILSTAMP_PLAYWRIGHT || 'playwright');
+const engines = require(process.env.TRAILSTAMP_PLAYWRIGHT || 'playwright');
+const engine = process.env.TRAILSTAMP_ENGINE || 'chromium';
+assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser engine: '+engine);
 
 (async () => {
   const root = path.resolve(process.argv[2]);
-  const browser = await chromium.launch({headless: true,
+  const browser = await engines[engine].launch({headless: true,
     ...(process.env.TRAILSTAMP_BROWSER ? {executablePath: process.env.TRAILSTAMP_BROWSER} : {})});
   const failures = [], network = [];
   try {
@@ -126,7 +128,20 @@ const {chromium} = require(process.env.TRAILSTAMP_PLAYWRIGHT || 'playwright');
     await open('empty.html');
     assert.equal(await page.locator('#photo-map').count(), 0);
     assert.equal(await page.locator('#map-empty').isVisible(), true);
+    const portable = JSON.parse(fs.readFileSync(path.join(root, 'portable.json'), 'utf8'));
+    for (let i=0; i<portable.photos.length; i++) {
+      await open(portable.report);
+      const preview = page.locator('.preview').nth(i), thumbnail = preview.locator('img');
+      await thumbnail.scrollIntoViewIfNeeded();
+      await page.waitForFunction(index => {
+        const img=document.querySelectorAll('.preview img')[index];return img.complete&&img.naturalWidth>0;
+      },i);
+      assert.equal(await thumbnail.isVisible(),true,'a moved photo must still be displayed');
+      await preview.click();
+      await page.waitForFunction(() => document.contentType==='image/jpeg'&&document.querySelector('img')?.naturalWidth>0);
+      assert.equal(decodeURIComponent(page.url()),decodeURIComponent(pathToFileURL(path.join(root,portable.photos[i])).href));
+    }
     assert.deepEqual(failures, []); assert.deepEqual(network, []);
-    console.log('Chromium: point selection, grouped photos, search/status filters, zoom, keyboard, drag cancellation, mobile and empty reports passed; zero HTTP requests.');
+    console.log(engine+' '+browser.version()+': selection, filters, zoom, keyboard, dragging, mobile, empty reports and relocated Unicode photo links passed; zero HTTP requests.');
   } finally {await browser.close();}
 })().catch(error => {console.error(error);process.exitCode=1;});
