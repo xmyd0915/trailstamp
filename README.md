@@ -100,13 +100,19 @@ Furnace Creek 的三张照片可以由两份不同版本的 GPX 连续定位。�
 
 轨迹解析使用 moongpx，XML 命名空间由 Milky2018/xml 解析；照片元数据读取、TIFF 字段编码及 JPEG 段替换使用 moonmeta。坐标计算、断段和冲突判断、相机对时、GPX 命名空间适配、XMP 输出以及保留相机原始偏移的 GPS 目录更新由 TrailStamp 实现。[GPX 1.1 规范](https://www.topografix.com/GPX/1/1/) · [CIPA Exif 3.1 与 XMP 映射标准](https://www.cipa.jp/e/std/std-sec.html) · [Adobe XMP Exif 属性](https://developer.adobe.com/xmp/docs/xmp-namespaces/exif/)
 
+## 运行平台与浏览器
+
+命令行在 Windows、macOS 和 Linux 上使用相同参数，依赖 MoonBit 1.0.0-rc1 与 Node.js 24。Windows PowerShell 和 macOS/Linux 终端均可直接运行上面的单行命令；包含空格的路径用双引号括起。相机时间按 Exif 时区或 `--offset` 解释，更换电脑的系统时区不会改变定位结果。
+
+离线报告在三种系统上分别用 Chromium、Firefox 和 WebKit 检查。可以用鼠标或键盘选择点位、搜索与筛选，整包移动后仍可显示和打开同一目录树内的照片。macOS 另在大小写敏感 APFS、普通 APFS 和 exFAT 测试卷上运行完整交付。[平台、磁盘与浏览器的复现范围](docs/compatibility.md#平台磁盘与浏览器)
+
 ## 在自己的 MoonBit 程序中定位
 
-在自己的项目目录安装定位库，再在所用的 `moon.pkg` 中导入 `"xmyd0915/trailstamp" @trail`。[MoonCakes API 文档](https://mooncakes.io/docs/xmyd0915/trailstamp@0.4.0)
+在自己的项目目录安装定位库，再在所用的 `moon.pkg` 中导入 `"xmyd0915/trailstamp" @trail`。[MoonCakes API 文档](https://mooncakes.io/docs/xmyd0915/trailstamp@0.4.1)
 
 ```sh
 moon update
-moon add xmyd0915/trailstamp@0.4.0
+moon add xmyd0915/trailstamp@0.4.1
 ```
 
 照片索引、旅行日志等程序可以把每个连续的轨迹段作为一组 `Fix` 传给 `TrackLog::new`，再把 UTC 毫秒时间传给 `locate_with_sources`。返回结果包含位置、原始轨迹段在数组中的索引和采样区间。随包示例使用 Furnace Creek 的两个实际 GPS 点，计算中间那张照片的位置。[完整示例](examples/library/main.mbt)
