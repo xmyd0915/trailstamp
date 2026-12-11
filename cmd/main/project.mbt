@@ -99,6 +99,7 @@ fn read_project(path : String) -> TripProject raise {
   }
   let roots : Array[String] = []
   let outputs : Array[String] = []
+  let profiles : Array[CameraProfile] = []
   let photos : Array[PhotoInput] = []
   for index, value in cameras {
     let label = "project.cameras[\{index}]"
@@ -141,7 +142,7 @@ fn read_project(path : String) -> TripProject raise {
     let root = project_path(path, project_text(camera, "photos", label))
     let output = output_path(out, name, "")
     for other in roots {
-      guard !paths_overlap(root, other) else {
+      guard !existing_directories_overlap(root, other) else {
         fail(label + ".photos overlaps another camera directory: " + root)
       }
     }
@@ -152,17 +153,50 @@ fn read_project(path : String) -> TripProject raise {
     }
     roots.push(root)
     outputs.push(output)
+    profiles.push(profile)
+  }
+  // Validate the complete namespace before scanning, including cameras that
+  // appear later in the file. The common output may be strictly below an
+  // input because scan_photos excludes it, but it must never be that input.
+  for index, root in roots {
+    let error = project_output_directory(outputs[index])
+    guard error.is_empty() else { fail(error) }
+    let relation = project_input_output_relation(root, out)
+    guard relation != 0 else {
+      fail("project.out must not equal a camera input directory: " + root)
+    }
+    if relation == 1 && project_directory_exists(out) {
+      for output in outputs {
+        guard project_input_output_relation(out, output) == 1 else {
+          fail(
+            "nested camera output escapes the excluded output directory: " +
+            output,
+          )
+        }
+      }
+    } else if relation != 1 {
+      for output in outputs {
+        guard project_input_output_relation(root, output) == 2 else {
+          fail("camera output overlaps an input directory: " + output)
+        }
+      }
+    }
+  }
+  for index, root in roots {
+    let profile = profiles[index]
     let batch : Array[PhotoInput] = []
     let error = scan_photos(root, out, (path, relative) => {
       batch.push({
         path,
-        relative: output_path(name, relative, ""),
+        relative: output_path(profile.name, relative, ""),
         camera: Some(profile),
       })
     })
-    guard error.is_empty() else { fail(label + ".photos: " + error) }
+    guard error.is_empty() else {
+      fail("camera " + profile.name + ".photos: " + error)
+    }
     guard !batch.is_empty() else {
-      fail(label + ".photos contains no JPEG files")
+      fail("camera " + profile.name + ".photos contains no JPEG files")
     }
     batch.sort_by_key(photo => photo.relative)
     for photo in batch {
@@ -183,3 +217,69 @@ extern "js" fn project_path(project : String, name : String) -> String =
 extern "js" fn portable_camera_name(name : String) -> Bool =
   #| name => name.length > 0 && !/[<>:"/\\|?*\x00-\x1f]|[. ]$/.test(name)
   #|   && !/^(?:CON|PRN|AUX|NUL|COM[1-9\u00b9\u00b2\u00b3]|LPT[1-9\u00b9\u00b2\u00b3])(?:\.|$)/i.test(name)
+
+///|
+fn existing_directories_overlap(a : String, b : String) -> Bool raise {
+  let relation = project_input_output_relation(a, b)
+  relation != 2
+}
+
+///|
+/// 0: same existing directory; 1: output below input; -1: input below output;
+/// 2: disjoint. Existing paths are compared by identity, never by a write probe
+/// inside the source card. Missing output suffixes are resolved via ancestors.
+fn project_input_output_relation(
+  input : String,
+  output : String,
+) -> Int32 raise {
+  let mut relation = 2
+  let error = directory_relation(input, output, value => relation = value)
+  guard error.is_empty() else { fail(error) }
+  relation
+}
+
+///|
+extern "js" fn directory_relation(
+  input : String,
+  output : String,
+  receive : (Int32) -> Unit,
+) -> String =
+  #| (input,output,receive)=>{
+  #|   const fs=process.getBuiltinModule('fs'),path=process.getBuiltinModule('path');
+  #|   try{
+  #|     const source=fs.realpathSync.native(input),st=fs.statSync(source,{bigint:true});
+  #|     if(!st.isDirectory())throw new Error('camera input is not a directory: '+input);
+  #|     const same=(a,b)=>a.dev===b.dev&&a.ino===b.ino;
+  #|     let at=path.resolve(output),missing=false;
+  #|     while(!fs.existsSync(at)){const parent=path.dirname(at);if(parent===at)break;missing=true;at=parent;}
+  #|     at=fs.realpathSync.native(at);
+  #|     const dest=fs.statSync(at,{bigint:true});
+  #|     if(same(st,dest)){receive(missing?1:0);return '';}
+  #|     const ancestor=(start,target)=>{
+  #|       let dir=start;
+  #|       while(true){if(same(fs.statSync(dir,{bigint:true}),target))return true;
+  #|         const parent=path.dirname(dir);if(parent===dir)return false;dir=parent;}
+  #|     };
+  #|     if(ancestor(at,st)){receive(1);return '';}
+  #|     if(!missing&&ancestor(source,dest)){receive(-1);return '';}
+  #|     receive(2);return '';
+  #|   }catch(err){return err.message;}
+  #| }
+
+///|
+extern "js" fn project_output_directory(output : String) -> String =
+  #| output=>{
+  #|   const fs=process.getBuiltinModule('fs'),path=process.getBuiltinModule('path');
+  #|   try{
+  #|     let at=path.resolve(output);
+  #|     while(true){
+  #|       const entry=fs.lstatSync(at,{throwIfNoEntry:false});
+  #|       if(entry)return fs.statSync(at).isDirectory()?'':'camera output parent is not a directory: '+at;
+  #|       const parent=path.dirname(at);if(parent===at)return 'camera output parent does not exist: '+at;at=parent;
+  #|     }
+  #|   }catch(err){return err.message;}
+  #| }
+
+///|
+extern "js" fn project_directory_exists(path : String) -> Bool =
+  #| path=>process.getBuiltinModule('fs').existsSync(path)
