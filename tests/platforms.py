@@ -70,12 +70,14 @@ def verify_mac_volumes():
             assert (mount / "caseprobe").exists() != case_sensitive, filesystem
             subprocess.run(["diskutil", "info", str(mount)], check=True)
             print("Verifying full photo delivery on " + filesystem, flush=True)
-            with tempfile.TemporaryDirectory(prefix="photos-", dir=mount) as work:
-                verify(samples, Path(work), pixels=True, gis=True)
+            work = Path(tempfile.mkdtemp(prefix="photos-", dir=mount))
+            verify(samples, work, pixels=True, gis=True)
         finally:
             if attached:
                 # If detach fails, keep the image and mount intact for diagnosis.
                 subprocess.run(["hdiutil", "detach", str(mount)], check=True)
+        # Discard the owned image after detaching. macOS may still create
+        # metadata on exFAT; recursively emptying a mounted volume races it.
         image.unlink()
     # No recursive removal of mount points; the runner cleans this small scratch
     # directory after the job. Retained sample files are outside the repository.

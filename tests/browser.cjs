@@ -14,6 +14,15 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
   const failures = [], network = [];
   try {
     const context = await browser.newContext({viewport: {width: 1280, height: 900}});
+    await context.addInitScript(() => {
+      window.controlEvents=[];
+      for(const type of ['pointerdown','pointerup','click','blur'])document.addEventListener(type,event=>{
+        const button=document.getElementById('map-clear');
+        controlEvents.push({type,target:event.target.id||event.target.tagName,
+          scroll:scrollY,buttonY:button?.getBoundingClientRect().y,focus:document.activeElement?.id});
+        if(controlEvents.length>30)controlEvents.shift();
+      },true);
+    });
     const page = await context.newPage();
     page.on('pageerror', error => failures.push(error.message));
     page.on('request', request => {if (/^https?:/.test(request.url())) network.push(request.url());});
@@ -58,6 +67,8 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
     assert.equal(await visible(), 0); assert.equal(await pins(), 0);
     assert.equal(await page.locator('#map-clear').isVisible(), true);
     await page.locator('#map-clear').click();
+    try {await page.waitForFunction(() => document.getElementById('map-clear').hidden, null, {timeout:5000});}
+    catch(error){console.error(engine+' control events',await page.evaluate(()=>controlEvents));throw error;}
     assert.equal(await page.locator('#map-clear').isVisible(), false, 'clearing a selection after searching must activate the button');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'search');
     await page.locator('#search').fill('');
