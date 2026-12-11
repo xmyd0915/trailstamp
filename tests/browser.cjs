@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
-const {pathToFileURL} = require('node:url');
+const {pathToFileURL, fileURLToPath} = require('node:url');
 const engines = require(process.env.TRAILSTAMP_PLAYWRIGHT || 'playwright');
 const engine = process.env.TRAILSTAMP_ENGINE || 'chromium';
 assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser engine: '+engine);
@@ -149,7 +149,8 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
     await open('empty.html');
     assert.equal(await page.locator('#photo-map').count(), 0);
     assert.equal(await page.locator('#map-empty').isVisible(), true);
-    const portable = JSON.parse(fs.readFileSync(path.join(root, 'portable.json'), 'utf8'));
+    const deliveries = JSON.parse(fs.readFileSync(path.join(root, 'portable.json'), 'utf8'));
+    for (const portable of deliveries) {
     for (let i=0; i<portable.photos.length; i++) {
       await open(portable.report);
       const preview = page.locator('.preview').nth(i), thumbnail = preview.locator('img');
@@ -160,7 +161,10 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
       assert.equal(await thumbnail.isVisible(),true,'a moved photo must still be displayed');
       await preview.click();
       await page.waitForFunction(() => document.contentType==='image/jpeg'&&document.querySelector('img')?.naturalWidth>0);
-      assert.equal(decodeURIComponent(page.url()),decodeURIComponent(pathToFileURL(path.join(root,portable.photos[i])).href));
+      const actual=fs.statSync(fileURLToPath(page.url()),{bigint:true});
+      const expected=fs.statSync(path.join(root,portable.photos[i]),{bigint:true});
+      assert.equal(actual.dev,expected.dev);assert.equal(actual.ino,expected.ino);
+    }
     }
     assert.deepEqual(failures, []); assert.deepEqual(network, []);
     console.log(engine+' '+browser.version()+': selection, filters, zoom, keyboard, dragging, mobile, empty reports and relocated Unicode photo links passed; zero HTTP requests.');

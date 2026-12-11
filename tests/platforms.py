@@ -4,6 +4,8 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import shutil
+import time
 
 
 def check_platforms(folder, work, run):
@@ -43,6 +45,36 @@ def check_platforms(folder, work, run):
         assert not report.samefile(geojson)
     assert canonical.read_bytes() == b"original name"
     print(f"Host timezones preserve identical XMP; Unicode filename aliases: {equivalent}.")
+    for i, (left, right) in enumerate((("K", "\u212a"), ("\u0130", "i\u0307"),
+                                      ("\u1c90", "\u10d0"), ("\u13a0", "\uab70"))):
+        case = work / f"unicode-case-{i}"
+        case.mkdir()
+        original, alternate = case / left, case / right
+        original.write_bytes(b"keep")
+        alias = alternate.exists() and alternate.samefile(original)
+        report, geojson = case / (left + ".out"), case / (right + ".out")
+        out = case / "planned"
+        rows = run(*base, "--out", out, "--report", report, "--geojson", geojson,
+                   "--dry-run", photo, code=1 if alias else 0)
+        assert not out.exists() and original.read_bytes() == b"keep"
+        if alias:
+            assert not rows and not report.exists() and not geojson.exists()
+        else:
+            assert rows[0]["status"] == "planned" and not report.samefile(geojson)
+            photos = case / "photos"
+            photos.mkdir()
+            shutil.copyfile(photo, photos / (left + ".jpg"))
+            shutil.copyfile(folder / "FurnaceCreekInn2.jpg", photos / (right + ".jpg"))
+            args = [*base, "--photos", photos, "--out", out, "--format", "jpeg"]
+            preview = run(*args, "--dry-run")
+            assert [row["status"] for row in preview] == ["planned", "planned"]
+            assert not out.exists()
+            delivered = run(*args)
+            assert [row["status"] for row in delivered] == ["located", "located"]
+            assert [row["planned_jpeg"] for row in preview] == [row["jpeg"] for row in delivered]
+            assert not Path(delivered[0]["jpeg"]).samefile(delivered[1]["jpeg"])
+    assert not list(work.rglob(".trailstamp-names-*")), "filename probes must be cleaned up"
+    print("Unicode case identities match the volume; preview and delivery preserve distinct photos.")
 
 
 def verify_mac_volumes():
@@ -75,7 +107,15 @@ def verify_mac_volumes():
         finally:
             if attached:
                 # If detach fails, keep the image and mount intact for diagnosis.
-                subprocess.run(["hdiutil", "detach", str(mount)], check=True)
+                for delay in (0, 1, 2, 4):
+                    if delay:
+                        time.sleep(delay)
+                    result = subprocess.run(["hdiutil", "detach", str(mount)])
+                    if result.returncode == 0:
+                        break
+                    if result.returncode != 16:  # temporary filesystem/indexer activity
+                        result.check_returncode()
+                result.check_returncode()
         # Discard the owned image after detaching. macOS may still create
         # metadata on exFAT; recursively emptying a mounted volume races it.
         image.unlink()

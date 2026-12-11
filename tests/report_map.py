@@ -87,13 +87,19 @@ def check_map(folder, work, run):
                     "--out", staging / "成品照片", "--format", "jpeg", "--report", report,
                     "--geojson", staging / "浏览" / "位置 #%.geojson")
     assert len(delivered) == 3 and all(row["status"] == "located" for row in delivered)
+    sibling_report = staging / "K" / "index.html"
+    sibling = run("--track", track, "--offset", "-08:00", "--out", staging / "\u212a",
+                  "--format", "jpeg", "--report", sibling_report, photos[0])
+    assert sibling[0]["status"] == "located"
     moved = root / "已移动 & cafe\u0301 #%"
     assert staging.resolve().parent == root.resolve() and moved.resolve().parent == root.resolve()
     staging.rename(moved)
     portable = {"report": (moved / report.relative_to(staging)).relative_to(root).as_posix(),
                 "photos": [(moved / Path(row["jpeg"]).relative_to(staging)).relative_to(root).as_posix()
                            for row in delivered]}
-    (root / "portable.json").write_text(json.dumps(portable, ensure_ascii=False), encoding="utf-8")
+    sibling_portable = {"report": (moved / sibling_report.relative_to(staging)).relative_to(root).as_posix(),
+                        "photos": [(moved / Path(sibling[0]["jpeg"]).relative_to(staging)).relative_to(root).as_posix()]}
+    (root / "portable.json").write_text(json.dumps([portable, sibling_portable], ensure_ascii=False), encoding="utf-8")
     (root / "expected.json").write_text(json.dumps(rows), encoding="utf-8")
     print("Offline overview matches real GeoJSON positions; coincident photos, dateline, poles and empty results checked.")
     return root

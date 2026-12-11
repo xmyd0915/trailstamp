@@ -59,10 +59,20 @@ extern "js" fn basename(path : String) -> String =
 ///|
 extern "js" fn report_link(report : String, photo : String) -> String =
   #| (report, photo) => {
-  #|   const path = process.getBuiltinModule('path'), url = process.getBuiltinModule('url');
-  #|   const relative = path.relative(path.dirname(path.resolve(report)), path.resolve(photo));
-  #|   if (path.isAbsolute(relative)) return url.pathToFileURL(path.resolve(photo)).href;
-  #|   return './' + relative.split(path.sep).map(encodeURIComponent).join('/');
+  #|   const fs = process.getBuiltinModule('fs'), path = process.getBuiltinModule('path'), url = process.getBuiltinModule('url');
+  #|   const canonical = name => {
+  #|     let at=path.resolve(name), tail=[];
+  #|     while(!fs.existsSync(at)){const parent=path.dirname(at);if(parent===at)break;tail.unshift(path.basename(at));at=parent;}
+  #|     return path.join(fs.realpathSync.native(at),...tail);
+  #|   };
+  #|   const from=canonical(path.dirname(report)), to=canonical(photo);
+  #|   const aRoot=path.parse(from).root,bRoot=path.parse(to).root;
+  #|   const rootKey=s=>process.platform==='win32'?s.replace(/[A-Z]/g,c=>c.toLowerCase()):s;
+  #|   if(rootKey(aRoot)!==rootKey(bRoot))return url.pathToFileURL(to).href;
+  #|   const a=from.slice(aRoot.length).split(path.sep).filter(Boolean),b=to.slice(bRoot.length).split(path.sep).filter(Boolean);
+  #|   // path.win32.relative folds Unicode names which the volume may keep distinct.
+  #|   let common=0;while(common<a.length&&common<b.length&&a[common]===b[common])common++;
+  #|   return './'+[...Array(a.length-common).fill('..'),...b.slice(common)].map(encodeURIComponent).join('/');
   #| }
 
 ///|
@@ -92,7 +102,7 @@ extern "js" fn resolved_output_key(
   receive : (String) -> Unit,
 ) -> String =
   #| (() => {
-  #| const cases = new Map();
+  #| const cases = new Map(), windowsFolds = new Map();
   #| return (target, receive) => {
   #|   const fs = process.getBuiltinModule('fs'), path = process.getBuiltinModule('path');
   #|   let full = path.resolve(target), at = full, tail = [];
@@ -137,7 +147,28 @@ extern "js" fn resolved_output_key(
   #|       insensitive = cases.get(dev);
   #|       full = full.normalize('NFD');
   #|     }
-  #|     receive(insensitive ? full.toLowerCase() : full);
+  #|     if(process.platform==='win32'){
+  #|       const st=fs.statSync(at,{bigint:true}),dir=st.isDirectory()?at:path.dirname(at),dev=String(st.dev);
+  #|       let scratch;
+  #|       try{
+  #|         full=[...full].map(c=>{
+  #|           const lower=c.toLowerCase();if(c===lower||c.codePointAt(0)<128)return lower;
+  #|           const key=dev+':'+c;if(windowsFolds.has(key))return windowsFolds.get(key);
+  #|           // Unicode language casing is not the volume's filename table.
+  #|           // Test only changed non-ASCII characters in an owned, empty probe.
+  #|           if(!scratch)scratch=fs.mkdtempSync(path.join(dir,'.trailstamp-names-'));
+  #|           const file=path.join(scratch,'n'+c);let folded=c;
+  #|           try{
+  #|             fs.writeFileSync(file,'',{flag:'wx'});
+  #|             const original=fs.statSync(file,{bigint:true});
+  #|             const alternate=fs.statSync(path.join(scratch,'n'+lower),{bigint:true,throwIfNoEntry:false});
+  #|             if(alternate&&original.dev===alternate.dev&&original.ino===alternate.ino)folded=lower;
+  #|           }finally{if(fs.existsSync(file))fs.unlinkSync(file);}
+  #|           windowsFolds.set(key,folded);return folded;
+  #|         }).join('');
+  #|       }finally{if(scratch)fs.rmdirSync(scratch);}
+  #|     }else if(insensitive)full=full.toLowerCase();
+  #|     receive(full);
   #|     return '';
   #|   } catch (err) { return err.message; }
   #| };
