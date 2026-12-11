@@ -58,6 +58,8 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
     assert.equal(await visible(), 0); assert.equal(await pins(), 0);
     assert.equal(await page.locator('#map-clear').isVisible(), true);
     await page.locator('#map-clear').click();
+    assert.equal(await page.locator('#map-clear').isVisible(), false, 'clearing a selection after searching must activate the button');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'search');
     await page.locator('#search').fill('');
     await page.locator('[data-filter="skipped"]').click();
     assert.equal(await visible(), 1); assert.equal(await pins(), 0);
@@ -92,12 +94,14 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
     // Viewport resizing and ResizeObserver delivery complete on different frames.
     await page.waitForFunction(() => {
       const pin = document.querySelector('.map-pin:not([hidden]) circle');
-      return pin && Math.abs(pin.getBoundingClientRect().width - 28) <= 1;
+      return pin && Math.abs(2*Number(pin.getAttribute('r'))*pin.getScreenCTM().a - 28) <= 1;
     });
-    const size = await page.locator('.map-pin circle').first().evaluate(el => {
+    const size = await page.locator('.map-pin:not([hidden]) circle').first().evaluate(el => {
       const b=el.getBoundingClientRect();return b.width;
     });
-    assert.ok(size >= 27 && size <= 29, 'markers must remain usable on a narrow display; actual diameter: '+size);
+    // Firefox includes the non-scaling stroke in this rectangle; the filled
+    // circle above is 28px in every engine, with a 2px (hover: 3px) border.
+    assert.ok(size >= 27 && size <= 32, 'markers must remain usable on a narrow display; actual diameter: '+size);
     if (process.env.TRAILSTAMP_SCREENSHOTS) await page.screenshot({path: path.join(process.env.TRAILSTAMP_SCREENSHOTS, 'mobile.png'), fullPage: true});
     await open('same-position.html');
     assert.equal(await pins(), 1);
@@ -105,6 +109,7 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
     await page.keyboard.press('Enter');
     assert.equal(await visible(), 3, 'all photographs at one position remain accessible');
     assert.equal(await page.locator('#map-clear').isVisible(), true);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'photo-0');
     await open('dateline.html');
     assert.equal(await pins(), 3);
     assert.ok(Number(await page.locator('#photo-map').getAttribute('data-longitude-span')) < 1,

@@ -197,12 +197,18 @@ let position_map_script =
   #|  document.getElementById('map-zoom-out').addEventListener('click',()=>zoomMap(2));
   #|  document.getElementById('map-fit').addEventListener('click',fitMap);
   #|  document.getElementById('map-clear').addEventListener('click',()=>{picked=null;filter();fitMap();});
-  #|  map.addEventListener('click',event=>{
-  #|    const pin=event.detail===0?event.target.closest('.map-pin'):pendingPin;pendingPin=null;event.preventDefault();if(!pin)return;
+  #|  function choosePin(pin){
+  #|    if(!pin)return;
   #|    picked=new Set((pin.dataset.activeRows||pin.dataset.rows).split(','));filter();
   #|    const row=rows.find((r,i)=>picked.has(String(i))&&!r.hidden);if(row){row.scrollIntoView({block:'center'});row.focus({preventScroll:true});}
+  #|  }
+  #|  map.addEventListener('click',event=>{
+  #|    const pin=event.detail===0?event.target.closest('.map-pin'):pendingPin;pendingPin=null;event.preventDefault();choosePin(pin);
   #|  });
   #|  map.addEventListener('keydown',event=>{
+  #|    // Firefox reports detail=1 for a keyboard-generated SVG link click.
+  #|    // Handle Enter here so activation never depends on that mouse count.
+  #|    const pin=event.target.closest('.map-pin');if(pin&&event.key==='Enter'){event.preventDefault();pendingPin=null;choosePin(pin);return;}
   #|    if(event.target!==map||!view)return;
   #|    if(event.key==='+'||event.key==='=')zoomMap(.5);else if(event.key==='-')zoomMap(2);else if(event.key==='0')fitMap();
   #|    else if(event.key==='ArrowLeft'){view.x-=view.w*.15;paintMap();}else if(event.key==='ArrowRight'){view.x+=view.w*.15;paintMap();}

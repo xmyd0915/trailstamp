@@ -241,6 +241,11 @@ let report_tail =
   #|  document.getElementById('empty').hidden=visible!==0;
   #|  updateMap();
   #|}
+  #|// Keep typing focus while using report controls. WebKit can clamp the page
+  #|// scroll on input blur and move a button between pointerdown and pointerup.
+  #|for(const button of document.querySelectorAll('button'))button.addEventListener('pointerdown',event=>{
+  #|  if(event.button===0&&document.activeElement===search)event.preventDefault();
+  #|});
   #|for(const button of document.querySelectorAll('[data-filter]'))button.addEventListener('click',()=>{
   #|  selected=button.dataset.filter;for(const b of document.querySelectorAll('[data-filter]'))b.setAttribute('aria-pressed',String(b===button));filter();
   #|});
