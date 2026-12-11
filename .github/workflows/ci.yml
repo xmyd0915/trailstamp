@@ -65,11 +65,15 @@ jobs:
       - if: runner.os != 'Linux'
         run: python tests/reference.py --pixels --gis
       - run: python tests/package_consumer.py
-      - name: Check offline report in Chromium
-        if: runner.os == 'Linux'
+      - name: Check complete delivery on macOS volume formats
+        if: runner.os == 'macOS'
+        run: python tests/platforms.py
+      - name: Check offline report across browser engines
+        shell: bash
         env:
           NODE_PATH: ${{ runner.temp }}/trailstamp-browser/node_modules
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/trailstamp-browsers
         run: |
           npm install --prefix "$RUNNER_TEMP/trailstamp-browser" --no-save playwright@1.62.1
-          node "$RUNNER_TEMP/trailstamp-browser/node_modules/playwright/cli.js" install --with-deps chromium
-          python tests/report_map.py --browser node tests/browser.cjs
+          node "$RUNNER_TEMP/trailstamp-browser/node_modules/playwright/cli.js" install --with-deps chromium firefox webkit
+          python tests/report_map.py --engines chromium firefox webkit --browser node tests/browser.cjs
