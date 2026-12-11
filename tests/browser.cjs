@@ -65,6 +65,8 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
     await page.locator('.map-pin:not([hidden])').click();
     await page.locator('#search').fill('no such photograph');
     assert.equal(await visible(), 0); assert.equal(await pins(), 0);
+    assert.ok(await page.evaluate(() => scrollY <= Math.max(0,document.documentElement.scrollHeight-innerHeight)+1),
+      'filtering must settle the scroll position before the next control click');
     assert.equal(await page.locator('#map-clear').isVisible(), true);
     await page.locator('#map-clear').click();
     try {await page.waitForFunction(() => document.getElementById('map-clear').hidden, null, {timeout:5000});}

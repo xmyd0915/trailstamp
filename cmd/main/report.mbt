@@ -240,6 +240,10 @@ let report_tail =
   #|  document.getElementById('visible').textContent='显示 '+visible+' / '+rows.length+' 张照片';
   #|  document.getElementById('empty').hidden=visible!==0;
   #|  updateMap();
+  #|  // WebKit can retain the old scroll offset after the filtered page shrinks.
+  #|  // Settle it now, before a subsequent pointer press is hit-tested.
+  #|  const maxScroll=Math.max(0,document.documentElement.scrollHeight-innerHeight);
+  #|  if(scrollY>maxScroll)scrollTo(scrollX,maxScroll);
   #|}
   #|// Keep typing focus while using report controls. WebKit can clamp the page
   #|// scroll on input blur and move a button between pointerdown and pointerup.
