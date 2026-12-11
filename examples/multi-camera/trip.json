@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "tracks": ["walk.gpx"],
+  "out": "tagged",
+  "format": "jpeg",
+  "max_gap": 120,
+  "cameras": [
+    {"name": "相机 A", "photos": "photos/A", "offset": "+08:00"},
+    {
+      "name": "相机 B", "photos": "photos/B", "offset": "-08:00",
+      "sync": [
+        {"camera": "2008-05-08T09:56:28-08:00", "gps": "2008-05-08T17:54:28Z"},
+        {"camera": "2008-05-08T09:56:54-08:00", "gps": "2008-05-08T17:54:41Z"}
+      ]
+    }
+  ]
+}

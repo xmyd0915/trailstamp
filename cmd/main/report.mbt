@@ -57,10 +57,17 @@ fn render_report(
     let state = text_field(row, "status")
     let planned = state == "planned"
     let ok = state == "located" || planned
+    let camera = text_field(row, "camera")
     table.write_string(
       "<tr id=\"photo-\{index}\" tabindex=\"-1\" data-status=\"" +
       state +
-      "\"><td class=\"photo\">",
+      "\"" +
+      (if camera.is_empty() {
+        ""
+      } else {
+        " data-camera=\"" + html(camera) + "\""
+      }) +
+      "><td class=\"photo\">",
     )
     if ok {
       located += 1
@@ -110,8 +117,37 @@ fn render_report(
         (if planned { "可定位" } else { "已定位" }) +
         "</span><time>" +
         html(text_field(row, "utc")) +
-        "</time></td>",
+        "</time>",
       )
+      if !camera.is_empty() {
+        table.write_string(
+          "<small class=\"camera-clock\" data-correction-ms=\"" +
+          html(text_field(row, "clock_correction_ms")) +
+          "\">相机：" +
+          html(camera) +
+          "<br>校时前（UTC）：" +
+          html(text_field(row, "camera_utc")) +
+          "<br>校正：" +
+          decimal_field(row, "clock_correction_ms", 1.0) +
+          " 毫秒</small>",
+        )
+        if field(row, "clock_anchors") is Array(pairs) && !pairs.is_empty() {
+          table.write_string(
+            "<details><summary>\{pairs.length()} 次对时记录</summary>",
+          )
+          for pair in pairs {
+            table.write_string(
+              "<small>相机 " +
+              html(text_field(pair, "camera_utc")) +
+              "<br>实际 " +
+              html(text_field(pair, "gps_utc")) +
+              "</small>",
+            )
+          }
+          table.write_string("</details>")
+        }
+      }
+      table.write_string("</td>")
       table.write_string(
         "<td class=\"coordinates\" data-label=\"纬度 / 经度 · WGS 84\"><span>" +
         decimal_field(row, "lat", 100000000.0) +

@@ -2,6 +2,7 @@
 let usage =
   #|TrailStamp — locate photos on one or more GPS tracks
   #|  trailstamp --track FILE.gpx [--track FILE.gpx] --out DIR [--offset -08:00] PHOTO.jpg ...
+  #|  trailstamp --project trip.json [--dry-run] [--report FILE.html] [--geojson FILE]
   #|  --sync CAMERA=GPS    one or two paired ISO timestamps, each with a UTC offset
   #|  --max-gap SECONDS   largest interval to interpolate within a segment (default 120)
   #|  --format xmp|jpeg   write a PHOTO.jpg.xmp sidecar (default) or a new GPS-tagged JPEG
@@ -22,6 +23,7 @@ priv struct SegmentSource {
 priv struct PhotoInput {
   path : String
   relative : String
+  camera : CameraProfile?
 }
 
 ///|
@@ -188,6 +190,8 @@ fn run(args : Array[String]) -> Unit raise {
   }
   let tracks = []
   let photos : Array[PhotoInput] = []
+  let mut project = ""
+  let mut direct = false
   let mut photo_dir = ""
   let mut report = ""
   let mut geojson = ""
@@ -207,14 +211,24 @@ fn run(args : Array[String]) -> Unit raise {
     }
     if arg == "--" {
       for path in args[i + 1:] {
-        photos.push({ path, relative: basename(path), })
+        photos.push({ path, relative: basename(path), camera: None, })
       }
+      direct = true
       break
     }
     if arg.has_prefix("--") {
       guard i + 1 < args.length() else { fail("missing value for " + arg) }
       let val = args[i + 1]
+      if arg != "--project" && arg != "--report" && arg != "--geojson" {
+        direct = true
+      }
       match arg {
+        "--project" => {
+          guard project.is_empty() && !val.is_empty() else {
+            fail("supply one nonempty --project path")
+          }
+          project = val
+        }
         "--track" => tracks.push(val)
         "--out" => out = val
         "--report" => report = val
@@ -248,9 +262,27 @@ fn run(args : Array[String]) -> Unit raise {
       }
       i += 2
     } else {
-      photos.push({ path: arg, relative: basename(arg), })
+      direct = true
+      photos.push({ path: arg, relative: basename(arg), camera: None, })
       i += 1
     }
+  }
+  if !project.is_empty() {
+    guard !direct else {
+      fail("--project combines only with --dry-run, --report and --geojson")
+    }
+    let trip = read_project(project) catch {
+      e => fail(project + ": " + describe_error(e))
+    }
+    for path in trip.tracks {
+      tracks.push(path)
+    }
+    for photo in trip.photos {
+      photos.push(photo)
+    }
+    out = trip.out
+    jpeg = trip.jpeg
+    gap = trip.gap
   }
   guard !tracks.is_empty() &&
     (!photos.is_empty() || !photo_dir.is_empty()) &&
@@ -263,7 +295,7 @@ fn run(args : Array[String]) -> Unit raise {
   }
   if !photo_dir.is_empty() {
     let error = scan_photos(photo_dir, out, (path, relative) => {
-      photos.push({ path, relative, })
+      photos.push({ path, relative, camera: None, })
     })
     guard error.is_empty() else { fail(error) }
     guard !photos.is_empty() else {
@@ -308,8 +340,12 @@ fn run(args : Array[String]) -> Unit raise {
     let photo = input.path
     let status : Json = try {
       let data = load(photo)
-      let (camera_time, original) = exposure(data, offset)
-      let time = @trail.correct_clock(camera_time, anchors)
+      let (fallback, calibration) = match input.camera {
+        Some(camera) => (camera.offset, camera.anchors)
+        None => (offset, anchors)
+      }
+      let (camera_time, original) = exposure(data, fallback)
+      let time = @trail.correct_clock(camera_time, calibration)
       let found = log.locate_with_sources(
         time,
         max_gap_ms=gap.to_int64() * 1000L,
@@ -360,16 +396,33 @@ fn run(args : Array[String]) -> Unit raise {
           distance_metres(fix, lat, lon),
         )
       }
+      if input.camera is Some(camera) {
+        fields["camera"] = Json::string(camera.name)
+        fields["camera_utc"] = Json::string(iso_date(camera_time.to_double()))
+        fields["clock_correction_ms"] = Json::number(
+          (time - camera_time).to_double(),
+        )
+        fields["clock_anchors"] = Json::array(
+          camera.anchors.map(pair => {
+            "camera_utc": iso_date(pair.0.to_double()),
+            "gps_utc": iso_date(pair.1.to_double()),
+          }),
+        )
+      }
       Json::object(fields)
     } catch {
       e => {
         exit_status(2)
-        {
-          "photo": photo,
-          "relative": input.relative,
-          "status": "skipped",
-          "reason": describe_error(e),
+        let fields : Map[String, Json] = {
+          "photo": Json::string(photo),
+          "relative": Json::string(input.relative),
+          "status": Json::string("skipped"),
+          "reason": Json::string(describe_error(e)),
         }
+        if input.camera is Some(camera) {
+          fields["camera"] = Json::string(camera.name)
+        }
+        Json::object(fields)
       }
     }
     println(status.stringify())

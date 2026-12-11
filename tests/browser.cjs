@@ -151,6 +151,20 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
     assert.equal(await page.locator('#map-empty').isVisible(), true);
     const deliveries = JSON.parse(fs.readFileSync(path.join(root, 'portable.json'), 'utf8'));
     for (const portable of deliveries) {
+    if (portable.cameras) {
+      await open(portable.report);
+      assert.equal(await page.locator('.camera-clock').count(),6);
+      for(const [camera,count] of Object.entries(portable.cameras)){
+        await page.locator('#search').fill(camera);
+        assert.equal(await visible(),count);
+      }
+      await page.locator('#search').fill('');
+      const details=page.locator('tbody details').first();
+      await details.locator('summary').click();
+      assert.equal(await details.getAttribute('open'),'');
+      assert.ok((await details.innerText()).includes('2008-05-08T17:56:28.000Z'));
+      assert.ok((await details.innerText()).includes('2008-05-08T17:54:28.000Z'));
+    }
     for (let i=0; i<portable.photos.length; i++) {
       await open(portable.report);
       const preview = page.locator('.preview').nth(i), thumbnail = preview.locator('img');

@@ -99,7 +99,20 @@ def check_map(folder, work, run):
                            for row in delivered]}
     sibling_portable = {"report": (moved / sibling_report.relative_to(staging)).relative_to(root).as_posix(),
                         "photos": [(moved / Path(sibling[0]["jpeg"]).relative_to(staging)).relative_to(root).as_posix()]}
-    (root / "portable.json").write_text(json.dumps([portable, sibling_portable], ensure_ascii=False), encoding="utf-8")
+    from project import make_project, write_project
+    project_root = root / "camera-project"
+    config = write_project(project_root, make_project(folder, project_root))
+    project_rows = run("--project", config, "--report", project_root / "index.html", code=2)
+    relocated = root / "moved-camera-project"
+    assert project_root.resolve().parent == root.resolve() and relocated.resolve().parent == root.resolve()
+    project_root.rename(relocated)
+    project_portable = {
+        "report": (relocated / "index.html").relative_to(root).as_posix(),
+        "photos": [(relocated / Path(row["jpeg"]).relative_to(project_root)).relative_to(root).as_posix()
+                   for row in project_rows if row["status"] == "located"],
+        "cameras": {"相机 A": 3, "相机 B": 4},
+    }
+    (root / "portable.json").write_text(json.dumps([portable, sibling_portable, project_portable], ensure_ascii=False), encoding="utf-8")
     (root / "expected.json").write_text(json.dumps(rows), encoding="utf-8")
     print("Offline overview matches real GeoJSON positions; coincident photos, dateline, poles and empty results checked.")
     return root

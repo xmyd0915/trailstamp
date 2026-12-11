@@ -81,11 +81,49 @@ JPEG 模式沿用原 Exif 的字节序，保留相机厂商信息与缩略图的
 moon run cmd/main --target js -- --track morning.gpx --track afternoon.gpx --out located --offset +08:00 --max-gap 60 IMG_001.jpg IMG_002.jpg
 ```
 
-如果知道某一刻相机快了两分钟，可传一个 `--sync 相机时刻=实际时刻` 修正整批照片。若出发与收工各对过一次时，可以传两组，程序会在这两个时刻之间校正逐渐累积的时差。以下示例中，相机早上快两分钟，下午已快两分十二秒。不同相机分别运行。
+如果知道某一刻相机快了两分钟，可传一个 `--sync 相机时刻=实际时刻` 修正整批照片。若出发与收工各对过一次时，可以传两组，程序会在这两个时刻之间校正逐渐累积的时差。以下示例中，相机早上快两分钟，下午已快两分十二秒。多台相机可以使用下方的行程配置，各自校时后一起交片。
 
 ```sh
 moon run cmd/main --target js -- --track walk.gpx --out calibrated --offset +08:00 --sync 2026-12-06T08:02:00+08:00=2026-12-06T08:00:00+08:00 --sync 2026-12-06T16:02:12+08:00=2026-12-06T16:00:00+08:00 IMG_001.jpg IMG_002.jpg
 ```
+
+## 多台相机一次交片
+
+将每台相机的照片放在各自目录，在 `trip.json` 中保存轨迹、输出目录和每台相机的时区与对时记录。配置中的路径以 JSON 文件所在目录为起点，移动整套行程或从另一个终端目录启动时仍可使用。相机名称会成为输出子目录，两台相机的 `IMG_0001.JPG` 各自保留。
+
+```json
+{
+  "version": 1,
+  "tracks": ["walk.gpx"],
+  "out": "tagged",
+  "format": "jpeg",
+  "cameras": [
+    {"name": "相机 A", "photos": "photos/A", "offset": "+08:00"},
+    {"name": "相机 B", "photos": "photos/B", "offset": "+08:00",
+     "sync": [{"camera": "2026-12-06T08:02:00+08:00", "gps": "2026-12-06T08:00:00+08:00"}]}
+  ]
+}
+```
+
+先预览，再交付。下面的报告和 GeoJSON 路径按命令运行目录解释。
+
+```sh
+moon run cmd/main --target js -- --project trip.json --dry-run --report preview.html --geojson preview.geojson
+moon run cmd/main --target js -- --project trip.json --report tagged/index.html --geojson tagged/photos.geojson
+```
+
+每台相机可省略 `sync`、填一个固定偏差或两个漂移校准点。每个对时点同时记录相机时间与真实时间，均需带时区；两点校准只用于两点之间的照片。照片自己的 Exif 时区仍优先于 `offset`。报告中可以搜索相机名称，逐张查看校时前 UTC、校正毫秒数并展开对时记录。JSON 状态行和 GeoJSON 同样保留这些信息。
+
+程序会在写片前检查整份配置。字段拼错、重复 JSON 键、相机目录重叠、输出相机名称在当前磁盘上冲突时会直接指出原因。相机名称可以包含中文与空格，但不能使用路径分隔符、Windows 保留名称或以点、空格结尾。`--project` 仅与 `--dry-run`、`--report`、`--geojson` 组合；轨迹、照片、格式、时区等参数统一放在配置里。[配置字段与结果对照](docs/compatibility.md#多相机行程配置)
+
+也可以先生成一份完整演示，再运行上面的两条命令（将 `trip.json` 换成 `demo/trip.json`，报告可放在 `demo` 下）。演示下载固定版本的 Exiv2 照片与轨迹，使用副本构造两台相机的不同钟表设置，原始公开照片保持不变。
+
+```sh
+python tests/project.py --demo demo
+moon run cmd/main --target js -- --project demo/trip.json --report demo/index.html --geojson demo/photos.geojson
+```
+
+演示得到六张定位副本和一张损坏照片的待处理记录，因此退出码为 2。打开 `demo/index.html` 可查看整组结果。[随包配置示例](examples/multi-camera/trip.json)
 
 ## 输入与输出
 
