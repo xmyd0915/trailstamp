@@ -152,6 +152,27 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
     const deliveries = JSON.parse(fs.readFileSync(path.join(root, 'portable.json'), 'utf8'));
     for (const portable of deliveries) {
     if (portable.cameras) {
+      await open(portable.resume);
+      assert.ok((await page.locator('header').innerText()).includes('5 张已复用 · 1 张已补齐 · 1 张待处理'));
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.locator('[data-filter="written"]').click();
+      assert.equal(await visible(),1);
+      assert.equal(await pins(),1);
+      assert.equal(await page.locator('tbody tr:visible .status').innerText(),'已补齐');
+      const target = await page.locator('tbody tr:visible a.preview').evaluate(a=>a.href);
+      assert.equal(fs.realpathSync(fileURLToPath(target)),fs.realpathSync(path.join(root,portable.photos[0])));
+      await page.locator('[data-filter="reused"]').click();
+      assert.equal(await visible(),5);
+      await page.locator('#search').fill('相机 B');
+      assert.equal(await visible(),3);
+      await page.locator('[data-filter="skipped"]').click();
+      assert.equal(await visible(),1);
+      assert.equal(await pins(),0);
+      await open(portable.verify);
+      assert.ok((await page.locator('header').innerText()).includes('6 张核验通过'));
+      await page.locator('[data-filter="located"]').click();
+      assert.equal(await visible(),6);
+      assert.equal(await page.locator('tbody tr:visible [class="status located"]').first().innerText(),'核验通过');
       await open(portable.report);
       assert.equal(await page.locator('.camera-clock').count(),6);
       for(const [camera,count] of Object.entries(portable.cameras)){

@@ -457,7 +457,7 @@ fn run(args : Array[String]) -> Unit raise {
   if !report.is_empty() {
     let error = save_output(
       report,
-      @utf8.encode(render_report(results, report, preview~, geojson~)),
+      @utf8.encode(render_report(results, report, mode~, geojson~)),
     )
     guard error.is_empty() else { fail("saving report failed: " + error) }
   }

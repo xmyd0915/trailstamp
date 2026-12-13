@@ -32,8 +32,10 @@ def check_delivery(folder, work, run):
         args = ["--track", track, "--offset", "-08:00", "--format", fmt, "--out", output]
         for modes in (("--dry-run", "--resume"), ("--verify", "--resume"), ("--verify", "--dry-run")):
             assert not run(*args, *modes, *originals, code=1)
-        missing = run(*args, "--verify", *originals, code=2)
+        empty = work / (fmt + "-empty.html")
+        missing = run(*args, "--verify", "--report", empty, *originals, code=2)
         assert all("missing" in row["reason"] for row in missing) and len(missing) == 3
+        assert "成品核验" in empty.read_text(encoding="utf-8") and "成品缺失" in empty.read_text(encoding="utf-8")
         assert not output.exists()
         first, = run(*args, originals[0])
         kept = Path(first[field])
@@ -66,11 +68,22 @@ def check_delivery(folder, work, run):
         absent = Path(rows[2][field])
         absent.unlink()
         partial = snapshot(output)
-        check = run(*args, "--verify", *originals, code=2)
+        layer = work / (fmt + "-check.geojson")
+        check = run(*args, "--verify", "--geojson", layer, *originals, code=2)
         assert check[0]["delivery"] == "verified"
         assert "differs" in check[1]["reason"] and "missing" in check[2]["reason"]
         assert snapshot(output) == partial
-        resume = run(*args, "--resume", *originals, code=2)
+        point, = json.loads(layer.read_text(encoding="utf-8"))["features"]
+        assert point["properties"]["delivery"] == "verified" and point["properties"]["output"] == str(kept)
+        page = work / (fmt + "-resume.html")
+        layer = work / (fmt + "-resume.geojson")
+        resume = run(*args, "--resume", "--report", page, "--geojson", layer, *originals, code=2)
+        points = json.loads(layer.read_text(encoding="utf-8"))["features"]
+        assert [p["properties"]["delivery"] for p in points] == ["reused", "written"]
+        assert [p["properties"]["output"] for p in points] == [str(kept), str(absent)]
+        html = page.read_text(encoding="utf-8")
+        assert "1 张已复用 · 1 张已补齐 · 1 张待处理" in html and "成品内容不符" in html
+        assert html.count('class="preview"') == 2
         assert resume[0]["delivery"] == "reused" and resume[2]["delivery"] == "written"
         assert "differs" in resume[1]["reason"] and field not in resume[1]
         assert fingerprint(absent)[2] == complete[absent][2]
@@ -143,6 +156,16 @@ def check_delivery(folder, work, run):
     proc = subprocess.run(command, text=True, encoding="utf-8", capture_output=True)
     assert proc.returncode == 0, (proc.stdout, proc.stderr)
     assert [json.loads(line)["delivery"] for line in proc.stdout.splitlines()] == ["verified"] * 6
+    reports = root / "reports"
+    reports.mkdir()
+    with_report = [*command[:3], "--allow-fs-write=" + str(reports), *command[3:],
+                   "--report", reports / "交片.html", "--geojson", reports / "位置.geojson"]
+    proc = subprocess.run(with_report, text=True, encoding="utf-8", capture_output=True)
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+    assert "6 张核验通过" in (reports / "交片.html").read_text(encoding="utf-8")
+    points = json.loads((reports / "位置.geojson").read_text(encoding="utf-8"))["features"]
+    assert [p["properties"]["delivery"] for p in points] == ["verified"] * 6
+    assert all(p["properties"]["clock_anchors"] == r["clock_anchors"] for p, r in zip(points, rows))
 
     # A redirected subfolder could send a newly written photo into a different card.
     nested = removed.parent

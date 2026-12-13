@@ -20,6 +20,19 @@ test "camera filenames and parser messages are escaped as report content" {
 }
 
 ///|
+test "verification can report a completely missing delivery" {
+  let page = render_report(
+    [{ "status": "skipped", "reason": "output missing: <lost>.jpg" }],
+    "check.html",
+    mode=Verify,
+  )
+  assert_true(page.contains("成品核验"))
+  assert_true(page.contains("0 张核验通过 · 1 张待处理"))
+  assert_true(page.contains("成品缺失"))
+  assert_true(page.contains("&lt;lost&gt;.jpg"))
+}
+
+///|
 test "date line aliases and polar longitudes share a photo location" {
   let page = render_report(
     [

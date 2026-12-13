@@ -43,13 +43,28 @@ fn decimal_field(row : Json, name : String, scale : Double) -> String {
 }
 
 ///|
+fn delivery_hint(reason : String) -> String {
+  if reason.has_prefix("output missing: ") {
+    "<strong>成品缺失</strong><br>确认输出目录后，可用 --resume 补齐。<br>"
+  } else if reason.has_prefix("output differs from expected bytes: ") {
+    "<strong>成品内容不符</strong><br>已保留现有文件。请核对原片与校时设置，或另选目录重新生成。<br>"
+  } else if reason.has_prefix("output path contains a link: ") {
+    "<strong>输出路径含链接</strong><br>请改用实际目录或普通文件。<br>"
+  } else {
+    ""
+  }
+}
+
+///|
 fn render_report(
   rows : Array[Json],
   report : String,
-  preview~ : Bool = false,
+  mode~ : DeliveryMode = Create,
   geojson~ : String = "",
 ) -> String {
   let mut located = 0
+  let mut reused = 0
+  let mut written = 0
   let table = StringBuilder()
   for index, row in rows {
     let source = text_field(row, "photo")
@@ -58,10 +73,28 @@ fn render_report(
     let planned = state == "planned"
     let ok = state == "located" || planned
     let camera = text_field(row, "camera")
+    let action = text_field(row, "delivery")
+    let caption = match action {
+      "written" => {
+        written += 1
+        "已补齐"
+      }
+      "reused" => {
+        reused += 1
+        "已复用"
+      }
+      "verified" => "核验通过"
+      _ => if planned { "可定位" } else { "已定位" }
+    }
     table.write_string(
       "<tr id=\"photo-\{index}\" tabindex=\"-1\" data-status=\"" +
       state +
       "\"" +
+      (if action.is_empty() {
+        ""
+      } else {
+        " data-delivery=\"" + html(action) + "\""
+      }) +
       (if camera.is_empty() {
         ""
       } else {
@@ -114,7 +147,7 @@ fn render_report(
     if ok {
       table.write_string(
         "<td><span class=\"status located\">" +
-        (if planned { "可定位" } else { "已定位" }) +
+        caption +
         "</span><time>" +
         html(text_field(row, "utc")) +
         "</time>",
@@ -186,9 +219,11 @@ fn render_report(
       }
       table.write_string("</td>")
     } else {
+      let reason = text_field(row, "reason")
       table.write_string(
         "<td><span class=\"status skipped\">待处理</span></td><td colspan=\"2\" class=\"reason\">" +
-        html(text_field(row, "reason")) +
+        delivery_hint(reason) +
+        html(reason) +
         "</td>",
       )
     }
@@ -196,18 +231,37 @@ fn render_report(
   }
   let total = rows.length()
   let skipped = total - located
-  let title = if preview { "照片定位预览" } else { "照片定位结果" }
-  let caption = if preview { "可定位" } else { "已定位" }
-  let success_filter = if preview { "planned" } else { "located" }
+  let (title, caption) = match mode {
+    Preview => ("照片定位预览", "可定位")
+    Verify => ("成品核验", "核验通过")
+    Resume => ("断点续交", "已定位")
+    Create => ("照片定位结果", "已定位")
+  }
+  let success_filter = if mode == Preview { "planned" } else { "located" }
+  let counts = if mode == Resume {
+    "\{reused} 张已复用 · \{written} 张已补齐"
+  } else {
+    "\{located} 张\{caption}"
+  }
+  let success_buttons = if mode == Resume {
+    "<button data-filter=\"reused\" aria-pressed=\"false\">已复用 \{reused}</button>" +
+    "<button data-filter=\"written\" aria-pressed=\"false\">已补齐 \{written}</button>"
+  } else {
+    "<button data-filter=\"\{success_filter}\" aria-pressed=\"false\">\{caption} \{located}</button>"
+  }
   report_head.replace(old="照片定位结果", new=title) +
   "<header><p class=\"product\">TrailStamp</p><h1>" +
   title +
   "</h1><p class=\"summary\">" +
-  "\{total} 张照片 · \{located} 张\{caption} · \{skipped} 张待处理</p>" +
-  (if preview {
-    "<p class=\"summary\">预览结果，尚未写出照片或 XMP。</p>"
-  } else {
-    ""
+  "\{total} 张照片 · \{counts} · \{skipped} 张待处理</p>" +
+  (match mode {
+    Preview =>
+      "<p class=\"summary\">预览结果，尚未写出照片或 XMP。</p>"
+    Verify =>
+      "<p class=\"summary\">已按当前原片、轨迹和校时设置逐字节比对，未改动成品。</p>"
+    Resume =>
+      "<p class=\"summary\">已有成品逐字节相符后才复用，仅补齐缺失文件。</p>"
+    Create => ""
   }) +
   (if geojson.is_empty() {
     ""
@@ -218,7 +272,7 @@ fn render_report(
   }) +
   "</header>" +
   "<nav aria-label=\"筛选照片\"><div class=\"filters\"><button data-filter=\"all\" aria-pressed=\"true\">全部 \{total}</button>" +
-  "<button data-filter=\"\{success_filter}\" aria-pressed=\"false\">\{caption} \{located}</button>" +
+  success_buttons +
   "<button data-filter=\"skipped\" aria-pressed=\"false\">待处理 \{skipped}</button></div>" +
   "<label>搜索<input id=\"search\" type=\"search\" placeholder=\"文件名或原因\"></label></nav>" +
   "<main>" +
@@ -244,7 +298,7 @@ let report_head =
   #|.product{font-weight:700;letter-spacing:.08em;color:#417566;margin:0 0 8px}h1{font-size:32px;line-height:1.3;margin:0 0 12px;font-weight:650}
   #|.summary{margin:0;color:#536a62}nav{display:flex;justify-content:space-between;align-items:center;gap:20px;padding-bottom:20px;flex-wrap:wrap}
   #|button,input{font:inherit}button{border:1px solid #c8d3ca;padding:7px 18px;background:transparent;color:inherit;cursor:pointer}
-  #|button[aria-pressed=true]{background:#245748;color:#fff;border-color:#245748}.filters{display:flex;gap:6px}
+  #|button[aria-pressed=true]{background:#245748;color:#fff;border-color:#245748}.filters{display:flex;gap:6px;flex-wrap:wrap}
   #|label{display:flex;align-items:center;gap:12px;color:#536a62}input{padding:7px 12px;border:1px solid #b6c6bc;border-radius:3px;background:white;width:230px}
   #|button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #bb7938;outline-offset:3px}
   #|.table-scroll{overflow:auto;border:1px solid #d4dcd5;border-radius:6px;background:#fff}table{width:100%;border-collapse:collapse;text-align:left}
@@ -272,7 +326,7 @@ let report_tail =
   #|let selected='all',picked=null;
   #|function filter(){
   #|  const query=search.value.trim().toLocaleLowerCase();let visible=0;
-  #|  for(const [i,row] of rows.entries()){row.hidden=!(selected==='all'||row.dataset.status===selected)||!row.textContent.toLocaleLowerCase().includes(query)||(picked!==null&&!picked.has(String(i)));if(!row.hidden)visible++;}
+  #|  for(const [i,row] of rows.entries()){row.hidden=!(selected==='all'||row.dataset.status===selected||row.dataset.delivery===selected)||!row.textContent.toLocaleLowerCase().includes(query)||(picked!==null&&!picked.has(String(i)));if(!row.hidden)visible++;}
   #|  document.getElementById('visible').textContent='显示 '+visible+' / '+rows.length+' 张照片';
   #|  document.getElementById('empty').hidden=visible!==0;
   #|  updateMap();

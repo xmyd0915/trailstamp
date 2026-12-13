@@ -29,6 +29,9 @@ fn photo_geojson(rows : Array[Json]) -> Json {
       "elevation_m": field(row, "elevation_m"),
       "matches": field(row, "matches"),
     }
+    if field(row, "delivery") is String(action) {
+      properties["delivery"] = Json::string(action)
+    }
     if field(row, "camera") is String(_) {
       for
         name in ["camera", "camera_utc", "clock_correction_ms", "clock_anchors"] {

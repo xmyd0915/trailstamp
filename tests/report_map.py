@@ -103,6 +103,10 @@ def check_map(folder, work, run):
     project_root = root / "camera-project"
     config = write_project(project_root, make_project(folder, project_root))
     project_rows = run("--project", config, "--report", project_root / "index.html", code=2)
+    Path(project_rows[0]["jpeg"]).unlink()
+    resumed = run("--project", config, "--resume", "--report", project_root / "resume.html", code=2)
+    assert resumed[0]["delivery"] == "written" and sum(r.get("delivery") == "reused" for r in resumed) == 5
+    run("--project", config, "--verify", "--report", project_root / "verify.html", code=2)
     relocated = root / "moved-camera-project"
     assert project_root.resolve().parent == root.resolve() and relocated.resolve().parent == root.resolve()
     project_root.rename(relocated)
@@ -111,6 +115,8 @@ def check_map(folder, work, run):
         "photos": [(relocated / Path(row["jpeg"]).relative_to(project_root)).relative_to(root).as_posix()
                    for row in project_rows if row["status"] == "located"],
         "cameras": {"相机 A": 3, "相机 B": 4},
+        "resume": (relocated / "resume.html").relative_to(root).as_posix(),
+        "verify": (relocated / "verify.html").relative_to(root).as_posix(),
     }
     (root / "portable.json").write_text(json.dumps([portable, sibling_portable, project_portable], ensure_ascii=False), encoding="utf-8")
     (root / "expected.json").write_text(json.dumps(rows), encoding="utf-8")
