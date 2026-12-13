@@ -60,7 +60,7 @@ fn project_integer(
 }
 
 ///|
-fn read_project(path : String) -> TripProject raise {
+fn read_project(path : String, read_only~ : Bool) -> TripProject raise {
   let text = @utf8.decode(load(path))
   let fields = project_object(
     @json.parse(
@@ -147,7 +147,14 @@ fn read_project(path : String) -> TripProject raise {
       }
     }
     for other in outputs {
-      guard !paths_overlap(output, other) else {
+      let overlap = if read_only &&
+        project_directory_exists(output) &&
+        project_directory_exists(other) {
+        existing_directories_overlap(output, other)
+      } else {
+        paths_overlap(output, other, read_only~)
+      }
+      guard !overlap else {
         fail(label + ".name aliases another camera output: " + name)
       }
     }

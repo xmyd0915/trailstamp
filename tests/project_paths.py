@@ -9,6 +9,24 @@ import subprocess
 import sys
 
 
+def link_directory(link, target):
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as error:
+        if sys.platform != "win32":
+            if error.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP):
+                raise
+            print("This test filesystem does not allow directory symlinks.")
+            return False
+        # A junction needs no Windows symlink privilege. Pass paths as data.
+        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                        "$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:TRAILSTAMP_LINK -Target $env:TRAILSTAMP_LINK_TARGET | Out-Null"],
+                       env={**os.environ, "TRAILSTAMP_LINK": str(link), "TRAILSTAMP_LINK_TARGET": str(target)},
+                       check=True)
+    assert link.samefile(target)
+    return True
+
+
 def check_project_paths(folder, work, run):
     failures = []
     for scenario in ("out-equals-input", "out-touches-other-input", "blocked-output", "nested-output-symlink"):
@@ -34,21 +52,8 @@ def check_project_paths(folder, work, run):
             data["out"] = "A/delivery"
             (root / "A/delivery").mkdir()
             (root / "A/borrowed").mkdir()
-            try:
-                (root / "A/delivery/B").symlink_to(root / "A/borrowed", target_is_directory=True)
-            except OSError as error:
-                if sys.platform != "win32":
-                    if error.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP):
-                        raise
-                    print("This test filesystem does not allow directory symlinks; other project path cases still run.")
-                    continue
-                # Junctions do not require Windows' symbolic-link privilege.
-                # Paths are data in environment variables, never shell code.
-                subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                                "$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:TRAILSTAMP_LINK -Target $env:TRAILSTAMP_LINK_TARGET | Out-Null"],
-                               env={**os.environ, "TRAILSTAMP_LINK": str(root / "A/delivery/B"),
-                                    "TRAILSTAMP_LINK_TARGET": str(root / "A/borrowed")}, check=True)
-            assert (root / "A/delivery/B").samefile(root / "A/borrowed")
+            if not link_directory(root / "A/delivery/B", root / "A/borrowed"):
+                continue
         config = root / "trip.json"
         config.write_text(json.dumps(data), encoding="utf-8")
         def snapshot():
@@ -56,7 +61,7 @@ def check_project_paths(folder, work, run):
                     for p in root.rglob("*") if p.is_file()}
         before = snapshot()
         try:
-            for mode in (("--dry-run",), ()):
+            for mode in (("--dry-run",), (), ("--resume",), ("--verify",)):
                 assert run("--project", config, *mode, "--report", root / "must-not-exist.html", code=1) == []
                 assert snapshot() == before
         except AssertionError as error:

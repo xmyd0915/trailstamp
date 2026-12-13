@@ -99,11 +99,12 @@ extern "js" fn new_output_path(target : String) -> String =
 ///|
 extern "js" fn resolved_output_key(
   target : String,
+  read_only : Bool,
   receive : (String) -> Unit,
 ) -> String =
   #| (() => {
   #| const cases = new Map(), windowsFolds = new Map();
-  #| return (target, receive) => {
+  #| return (target, readOnly, receive) => {
   #|   const fs = process.getBuiltinModule('fs'), path = process.getBuiltinModule('path');
   #|   let full = path.resolve(target), at = full, tail = [];
   #|   try {
@@ -147,7 +148,11 @@ extern "js" fn resolved_output_key(
   #|       insensitive = cases.get(dev);
   #|       full = full.normalize('NFD');
   #|     }
-  #|     if(process.platform==='win32'){
+  #|     if(process.platform==='win32' && readOnly){
+  #|       // No writes during verification. Existing files are matched by ID.
+  #|       // For missing names conservatively reject ambiguous document paths.
+  #|       full=full.toUpperCase().toLowerCase();
+  #|     }else if(process.platform==='win32'){
   #|       const st=fs.statSync(at,{bigint:true}),dir=st.isDirectory()?at:path.dirname(at),dev=String(st.dev);
   #|       let scratch;
   #|       try{
@@ -175,9 +180,9 @@ extern "js" fn resolved_output_key(
   #| })()
 
 ///|
-fn output_key(target : String) -> String raise {
+fn output_key(target : String, read_only~ : Bool = false) -> String raise {
   let mut key = ""
-  let error = resolved_output_key(target, value => key = value)
+  let error = resolved_output_key(target, read_only, value => key = value)
   guard error.is_empty() else { fail(error) }
   key
 }
@@ -194,8 +199,12 @@ extern "js" fn nested_keys(a : String, b : String) -> Bool =
   #| }
 
 ///|
-fn paths_overlap(a : String, b : String) -> Bool raise {
-  nested_keys(output_key(a), output_key(b))
+fn paths_overlap(
+  a : String,
+  b : String,
+  read_only~ : Bool = false,
+) -> Bool raise {
+  nested_keys(output_key(a, read_only~), output_key(b, read_only~))
 }
 
 ///|

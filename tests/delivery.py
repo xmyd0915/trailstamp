@@ -1,0 +1,164 @@
+"""Recover interrupted deliveries without replacing a user's files."""
+import errno
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+from project import make_project, write_project
+from project_paths import link_directory
+
+
+def fingerprint(path):
+    stat = path.stat()
+    return stat.st_ino, stat.st_mtime_ns, hashlib.sha256(path.read_bytes()).digest()
+
+
+def snapshot(root):
+    return {p: fingerprint(p) for p in root.rglob("*") if p.is_file()}
+
+
+def check_delivery(folder, work, run):
+    work = work / "delivery É & 恢复"
+    work.mkdir()
+    originals = [folder / ("FurnaceCreekInn" + suffix + ".jpg") for suffix in ("", "2", "3")]
+    track = folder / "FurnaceCreekInn.gpx"
+    original_state = [fingerprint(p) for p in originals]
+    for fmt, field in (("jpeg", "jpeg"), ("xmp", "sidecar")):
+        output = work / fmt
+        args = ["--track", track, "--offset", "-08:00", "--format", fmt, "--out", output]
+        for modes in (("--dry-run", "--resume"), ("--verify", "--resume"), ("--verify", "--dry-run")):
+            assert not run(*args, *modes, *originals, code=1)
+        missing = run(*args, "--verify", *originals, code=2)
+        assert all("missing" in row["reason"] for row in missing) and len(missing) == 3
+        assert not output.exists()
+        first, = run(*args, originals[0])
+        kept = Path(first[field])
+        before = fingerprint(kept)
+        rows = run(*args, "--resume", *originals)
+        assert [r["delivery"] for r in rows] == ["reused", "written", "written"]
+        assert all(r["status"] == "located" for r in rows)
+        assert {k: v for k, v in rows[0].items() if k != "delivery"} == first
+        assert fingerprint(kept) == before
+        assert all(r["status"] == "skipped" for r in run(*args, *originals, code=2))
+        complete = snapshot(output)
+        checked = run(*args, "--verify", *originals)
+        assert [r["delivery"] for r in checked] == ["verified"] * 3
+        assert all(r["delivery"] == "reused" for r in run(*args, "--resume", *originals))
+        again = work / "other card" / originals[0].name
+        again.parent.mkdir(exist_ok=True)
+        shutil.copyfile(originals[0], again)
+        for mode in ("--resume", "--verify"):
+            same, duplicate = run(*args, mode, originals[0], again, code=2)
+            assert same["status"] == "located" and "another photo" in duplicate["reason"]
+            changed, = run(*args, mode, "--sync", "2008-05-08T17:54:28Z=2008-05-08T17:54:34Z",
+                           originals[0], code=2)
+            assert "differs" in changed["reason"]
+        assert snapshot(output) == complete
+
+        # Same length, last byte changed. A size check or a header check alone would miss it.
+        damaged = Path(rows[1][field])
+        data = damaged.read_bytes()
+        damaged.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+        absent = Path(rows[2][field])
+        absent.unlink()
+        partial = snapshot(output)
+        check = run(*args, "--verify", *originals, code=2)
+        assert check[0]["delivery"] == "verified"
+        assert "differs" in check[1]["reason"] and "missing" in check[2]["reason"]
+        assert snapshot(output) == partial
+        resume = run(*args, "--resume", *originals, code=2)
+        assert resume[0]["delivery"] == "reused" and resume[2]["delivery"] == "written"
+        assert "differs" in resume[1]["reason"] and field not in resume[1]
+        assert fingerprint(absent)[2] == complete[absent][2]
+        assert all(fingerprint(p) == prior for p, prior in partial.items())
+        damaged.write_bytes(data[:13])
+        for mode in ("--resume", "--verify"):
+            row, = run(*args, mode, originals[1], code=2)
+            assert "differs" in row["reason"] and damaged.read_bytes() == data[:13]
+        damaged.unlink()
+        damaged.mkdir()
+        blocked, = run(*args, "--resume", originals[1], code=2)
+        assert "regular file" in blocked["reason"] and damaged.is_dir()
+        damaged.rmdir()
+        try:
+            damaged.symlink_to(kept)
+        except OSError as error:
+            if error.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP) and getattr(error, "winerror", None) != 1314:
+                raise
+        else:
+            for mode in ("--resume", "--verify"):
+                row, = run(*args, mode, originals[1], code=2)
+                assert "link" in row["reason"]
+            damaged.unlink()
+        try:
+            os.link(kept, damaged)
+        except OSError as error:
+            if error.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP):
+                raise
+        else:
+            _, row = run(*args, "--verify", *originals[:2], code=2)
+            assert "another photo" in row["reason"]
+        assert fingerprint(kept) == before
+
+    assert original_state == [fingerprint(p) for p in originals]
+    same, = run("--track", track, "--offset", "-08:00", "--format", "jpeg", "--out", again.parent,
+                "--resume", again, code=2)
+    assert "input photo" in same["reason"]
+    root = work / "双机"
+    data = make_project(folder, root)
+    data["cameras"][0]["name"] = "Équipe A"
+    config = write_project(root, data)
+    project = ["--project", config]
+    before = snapshot(root / "photos")
+    rows = run(*project, "--resume", code=2)
+    assert [r.get("delivery") for r in rows].count("written") == 6
+    broken, = [r for r in rows if r["status"] == "skipped"]
+    assert broken["camera"] == "相机 B"
+    (root / "photos/B/broken.jpg").unlink()
+    before.pop(root / "photos/B/broken.jpg")
+    output = root / "tagged"
+    full = snapshot(output)
+    removed = next(p for p in full if "day 2" in p.parts)
+    removed.unlink()
+    previous_report = root / "existing.html"
+    previous_report.write_text("keep", encoding="utf-8")
+    assert not run(*project, "--resume", "--report", previous_report, code=1)
+    assert previous_report.read_bytes() == b"keep" and not removed.exists()
+    rows = run(*project, "--resume")
+    assert [r["delivery"] for r in rows].count("reused") == 5
+    assert next(r for r in rows if r["delivery"] == "written")["camera"] == removed.relative_to(output).parts[0]
+    assert fingerprint(removed)[2] == full[removed][2]
+    assert all(fingerprint(p) == state for p, state in full.items() if p != removed)
+    assert snapshot(root / "photos") == before
+
+    # Give the built CLI read access only, including for Unicode name comparisons.
+    repo = Path(__file__).resolve().parents[1]
+    subprocess.run(["moon", "build", "--target", "js", "--release"], cwd=repo, check=True, capture_output=True)
+    cli = repo / "_build/js/release/build/cmd/main/main.js"
+    command = ["node", "--permission", "--allow-fs-read=*", str(cli), *map(str, project), "--verify"]
+    proc = subprocess.run(command, text=True, encoding="utf-8", capture_output=True)
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+    assert [json.loads(line)["delivery"] for line in proc.stdout.splitlines()] == ["verified"] * 6
+
+    # A redirected subfolder could send a newly written photo into a different card.
+    nested = removed.parent
+    outside = root / "outside"
+    nested.rename(outside)
+    if link_directory(nested, outside):
+        (outside / removed.name).unlink()
+        protected = snapshot(outside)
+        for mode in ("--verify", "--resume"):
+            rejected = run(*project, mode, code=2)
+            assert sum("link" in r.get("reason", "") for r in rejected) == 2
+            assert snapshot(outside) == protected and not removed.exists()
+    print("Resume and read-only verification checked JPEG/XMP, altered and missing files, duplicate names and two cameras.")
+
+
+if __name__ == "__main__":
+    from reference import ROOT, run
+    with tempfile.TemporaryDirectory(prefix="trailstamp-delivery-") as tmp:
+        check_delivery(ROOT / "_build/reference", Path(tmp), run)

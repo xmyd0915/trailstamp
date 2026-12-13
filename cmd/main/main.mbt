@@ -2,13 +2,15 @@
 let usage =
   #|TrailStamp — locate photos on one or more GPS tracks
   #|  trailstamp --track FILE.gpx [--track FILE.gpx] --out DIR [--offset -08:00] PHOTO.jpg ...
-  #|  trailstamp --project trip.json [--dry-run] [--report FILE.html] [--geojson FILE]
+  #|  trailstamp --project trip.json [--dry-run|--resume|--verify] [--report FILE.html] [--geojson FILE]
   #|  --sync CAMERA=GPS    one or two paired ISO timestamps, each with a UTC offset
   #|  --max-gap SECONDS   largest interval to interpolate within a segment (default 120)
   #|  --format xmp|jpeg   write a PHOTO.jpg.xmp sidecar (default) or a new GPS-tagged JPEG
   #|  --photos DIR        process JPEGs in this directory and its subdirectories
   #|  --report FILE.html  write an offline photo gallery with locations and skipped files
   #|  --dry-run           preview locations and destinations without writing JPEGs or XMPs
+  #|  --resume            reuse byte-identical outputs and create missing ones only
+  #|  --verify            check outputs against the current inputs without writing photos
   #|  --geojson FILE      export located or previewed photo positions for GIS tools
   #|Use a separate output folder for JPEG copies. Each photo produces one JSON status line.
 
@@ -199,13 +201,21 @@ fn run(args : Array[String]) -> Unit raise {
   let mut out = ""
   let mut offset = ""
   let mut jpeg = false
-  let mut preview = false
+  let mut mode = Create
   let mut gap = 120
   let mut i = 0
   while i < args.length() {
     let arg = args[i]
-    if arg == "--dry-run" {
-      preview = true
+    if arg == "--dry-run" || arg == "--resume" || arg == "--verify" {
+      let requested = match arg {
+        "--dry-run" => Preview
+        "--resume" => Resume
+        _ => Verify
+      }
+      guard mode == Create || mode == requested else {
+        fail("choose only one of --dry-run, --resume and --verify")
+      }
+      mode = requested
       i += 1
       continue
     }
@@ -267,11 +277,15 @@ fn run(args : Array[String]) -> Unit raise {
       i += 1
     }
   }
+  let preview = mode == Preview
+  let read_only = mode == Verify
   if !project.is_empty() {
     guard !direct else {
-      fail("--project combines only with --dry-run, --report and --geojson")
+      fail(
+        "--project accepts --dry-run, --resume or --verify, plus --report and --geojson",
+      )
     }
-    let trip = read_project(project) catch {
+    let trip = read_project(project, read_only~) catch {
       e => fail(project + ": " + describe_error(e))
     }
     for path in trip.tracks {
@@ -312,7 +326,7 @@ fn run(args : Array[String]) -> Unit raise {
     documents.push(geojson)
   }
   if documents.length() == 2 {
-    guard !paths_overlap(documents[0], documents[1]) else {
+    guard !paths_overlap(documents[0], documents[1], read_only~) else {
       fail("report and GeoJSON output paths overlap")
     }
   }
@@ -329,13 +343,22 @@ fn run(args : Array[String]) -> Unit raise {
           ".xmp"
         },
       )
-      guard !paths_overlap(document, output) else {
+      guard !paths_overlap(document, output, read_only~) else {
         fail("document and photo output paths overlap: " + document)
       }
     }
   }
   let results = []
   let reserved : Map[String, Bool] = Map([])
+  let claimed : Map[String, String] = Map([])
+  if mode == Resume || mode == Verify {
+    for input in photos {
+      let id = source_identity(input.path)
+      if !id.is_empty() {
+        claimed[id] = "output is an input photo"
+      }
+    }
+  }
   for input in photos {
     let photo = input.path
     let status : Json = try {
@@ -365,16 +388,7 @@ fn run(args : Array[String]) -> Unit raise {
       } else {
         @utf8.encode(sidecar(fix))
       }
-      let error = if preview {
-        let error = new_output_path(target)
-        if error.is_empty() {
-          reserve_output(target, reserved)
-        }
-        error
-      } else {
-        save_output(target, content)
-      }
-      guard error.is_empty() else { fail(error) }
+      let delivery = deliver(mode, out, target, content, reserved, claimed)
       let fields : Map[String, Json] = {
         "photo": Json::string(photo),
         "relative": Json::string(input.relative),
@@ -385,6 +399,9 @@ fn run(args : Array[String]) -> Unit raise {
         "status": Json::string(if preview { "planned" } else { "located" }),
       }
       let output_field = if jpeg { "jpeg" } else { "sidecar" }
+      if delivery is Some(action) {
+        fields["delivery"] = Json::string(action)
+      }
       fields[if preview { "planned_" + output_field } else { output_field }] = Json::string(
         target,
       )
