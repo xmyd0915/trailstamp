@@ -216,7 +216,12 @@ def check_delivery(folder, work, run):
     before.pop(root / "photos/B/broken.jpg")
     output = root / "tagged"
     full = snapshot(output)
-    removed = next(p for p in full if "day 2" in p.parts)
+    # exFAT on macOS can list the accented camera name with a different
+    # Unicode composition. Bind the missing slot to its file and source.
+    expected_camera = data["cameras"][0]["name"]
+    removed = next(p for p in full if "day 2" in p.parts and p.parent.parent.samefile(output / expected_camera))
+    source, = [Path(r["photo"]) for r in rows if r.get("jpeg") and Path(r["jpeg"]).samefile(removed)]
+    assert source.parent.parent.samefile(root / data["cameras"][0]["photos"])
     removed.unlink()
     previous_report = root / "existing.html"
     previous_report.write_text("keep", encoding="utf-8")
@@ -224,7 +229,9 @@ def check_delivery(folder, work, run):
     assert previous_report.read_bytes() == b"keep" and not removed.exists()
     rows = run(*project, "--resume")
     assert [r["delivery"] for r in rows].count("reused") == 5
-    assert next(r for r in rows if r["delivery"] == "written")["camera"] == removed.relative_to(output).parts[0]
+    written, = [r for r in rows if r["delivery"] == "written"]
+    assert written["camera"] == expected_camera and Path(written["photo"]).samefile(source)
+    assert Path(written["jpeg"]).samefile(removed)
     assert fingerprint(removed)[2] == full[removed][2]
     assert all(fingerprint(p) == state for p, state in full.items() if p != removed)
     assert snapshot(root / "photos") == before
