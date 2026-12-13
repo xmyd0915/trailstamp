@@ -243,6 +243,6 @@ if __name__ == "__main__":
             if destination.exists():
                 raise SystemExit("Choose a new --demo directory; existing contents are preserved.")
             config = write_project(destination, make_project(samples, destination))
-            print("Created a demo using copies with constructed camera clocks:", config)
+            print("Created a demo using copies with constructed camera clocks:", config.name)
         else:
             check_project(samples, Path(temporary), run, EXPECTED, jpeg_parts)

@@ -86,7 +86,8 @@ def delivery_demo(folder, root, run):
         actions = [row.get("delivery", row["status"]) for row in rows]
         assert len(rows) == 3 and {a: actions.count(a) for a in actions} == counts, rows
         assert fingerprint(kept) == original
-        print(page, counts)
+        # A redirected Windows console may not encode the parent folder.
+        print(page.name, counts)
 
 
 def check_delivery(folder, work, run):
