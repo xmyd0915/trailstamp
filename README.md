@@ -81,7 +81,7 @@ HTML 报告自动附带离线位置总览，预览和正式交付都可使用。
 moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --photos photos --out tagged --format jpeg --dry-run --report preview.html --geojson preview.geojson
 ```
 
-坐标采用 WGS 84 的 `[经度, 纬度]`。`properties` 保留 `photo` 原路径、`name` 相对名称、`utc`、`status`、`output`、`output_format`、`matches` 轨迹采样依据以及可选的 `elevation_m`。海拔来自 GPX，缺少时为 `null`；几何使用二维坐标。预览图层的 `status` 为 `planned`，正式写出后为 `located`。无法定位或已有输出的照片留在 JSON 状态行和 HTML 待处理列表中；全部跳过时图层为空。报告可直接链接到同次生成的 GeoJSON。[GeoJSON 坐标约定](https://www.rfc-editor.org/rfc/rfc7946.html#section-4)
+坐标采用 WGS 84 的 `[经度, 纬度]`。`properties` 保留 `photo` 原路径、`name` 相对名称、`utc`、`status`、`output`、`output_format`、`matches` 轨迹采样依据以及可选的 `elevation_m`。海拔来自 GPX，缺少时为 `null`，几何使用二维坐标。预览图层的 `status` 为 `planned`，正式交付和核验成功后为 `located`。默认模式跳过已有成品。续交与核验的成功项另有 `delivery` 字段，取值为 `reused`、`written` 或 `verified`。跳过的照片留在 JSON 状态行和 HTML 待处理列表中，全部跳过时图层为空。报告可直接链接到同次生成的 GeoJSON。[GeoJSON 坐标约定](https://www.rfc-editor.org/rfc/rfc7946.html#section-4)
 
 用 Fiona/GDAL 读回的复现命令如下。测试校验真实照片的点数、经纬度顺序、WGS 84 坐标系、海拔属性和中文文件名。
 

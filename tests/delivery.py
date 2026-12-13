@@ -21,6 +21,45 @@ def snapshot(root):
     return {p: fingerprint(p) for p in root.rglob("*") if p.is_file()}
 
 
+def check_mode_arguments(cli, config, root):
+    # Run in disposable folders so an accidentally accepted switch cannot
+    # create a "--verify" file in the checkout or touch any user's delivery.
+    for index, option in enumerate(("--report", "--geojson", "--out")):
+        cwd = root / ("option-" + str(index))
+        cwd.mkdir()
+        args = ["--project", str(config)] if option != "--out" else [
+            "--track", str(root / "walk.gpx"), "--offset", "+08:00", str(root / "photos/A/IMG_0001.JPG")]
+        for mode in ("--verify", "--resume", "--dry-run", "--"):
+            proc = subprocess.run(["node", str(cli), *args, option, mode], cwd=cwd, capture_output=True)
+            assert proc.returncode == 1 and not proc.stdout and b"missing value" in proc.stderr, (option, mode, proc)
+            assert not list(cwd.iterdir())
+    proc = subprocess.run(["node", str(cli), "--project", str(config), "--verify", "--report", "./--verify"],
+                          cwd=cwd, capture_output=True)
+    assert proc.returncode == 0 and (cwd / "--verify").is_file()
+
+
+def check_document_paths(folder, root, run):
+    root.mkdir()
+    output, sources = root / "delivery", root / "originals"
+    output.mkdir()
+    sources.mkdir()
+    photo = sources / "one.jpg"
+    shutil.copyfile(folder / "FurnaceCreekInn.jpg", photo)
+    args = ["--track", folder / "FurnaceCreekInn.gpx", "--offset", "-08:00", "--format", "jpeg", "--out", output]
+    missing = sources / "unavailable.jpg"
+    for option in ("--report", "--geojson"):
+        assert not run(*args, "--verify", option, missing, missing, code=1)
+        assert not missing.exists()
+    assert not run(*args, "--resume", photo, output / "one.jpg", code=1)
+    assert not (output / "one.jpg").exists()
+    alias = output / "redirect"
+    if link_directory(alias, sources):
+        for option in ("--report", "--geojson"):
+            for mode in ("--verify", "--resume"):
+                assert not run(*args, mode, option, alias / "index", photo, code=1)
+                assert not (sources / "index").exists() and not (output / "one.jpg").exists()
+
+
 def delivery_demo(folder, root, run):
     """Start with one delivered photo. Save three offline reports in a new directory."""
     root.mkdir(parents=True)
@@ -53,6 +92,7 @@ def delivery_demo(folder, root, run):
 def check_delivery(folder, work, run):
     work = work / "delivery É & 恢复"
     work.mkdir()
+    check_document_paths(folder, work / "protected", run)
     originals = [folder / ("FurnaceCreekInn" + suffix + ".jpg") for suffix in ("", "2", "3")]
     track = folder / "FurnaceCreekInn.gpx"
     original_state = [fingerprint(p) for p in originals]
@@ -192,6 +232,7 @@ def check_delivery(folder, work, run):
     repo = Path(__file__).resolve().parents[1]
     subprocess.run(["moon", "build", "--target", "js", "--release"], cwd=repo, check=True, capture_output=True)
     cli = repo / "_build/js/release/build/cmd/main/main.js"
+    check_mode_arguments(cli, config, root)
     command = ["node", "--permission", "--allow-fs-read=*", str(cli), *map(str, project), "--verify"]
     proc = subprocess.run(command, text=True, encoding="utf-8", capture_output=True)
     assert proc.returncode == 0, (proc.stdout, proc.stderr)

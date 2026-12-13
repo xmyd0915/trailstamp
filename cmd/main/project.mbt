@@ -147,12 +147,17 @@ fn read_project(path : String, read_only~ : Bool) -> TripProject raise {
       }
     }
     for other in outputs {
-      let overlap = if read_only &&
-        project_directory_exists(output) &&
-        project_directory_exists(other) {
-        existing_directories_overlap(output, other)
+      let overlap = if read_only {
+        // A single existing sibling proves these names are distinct on
+        // this volume, even when Unicode casing would merge them.
+        match
+          (project_directory_exists(output), project_directory_exists(other)) {
+          (true, true) => existing_directories_overlap(output, other)
+          (false, false) => paths_overlap(output, other, read_only=true)
+          _ => false
+        }
       } else {
-        paths_overlap(output, other, read_only~)
+        paths_overlap(output, other)
       }
       guard !overlap else {
         fail(label + ".name aliases another camera output: " + name)

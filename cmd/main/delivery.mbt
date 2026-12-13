@@ -19,19 +19,36 @@ extern "js" fn source_identity(path : String) -> String =
   #| }
 
 ///|
+/// A missing input has no file identity. Do not create it as a side effect
+/// of delivering another photo or writing a report.
+fn protect_inputs(target : String, unavailable : Array[String]) -> Unit raise {
+  if !unavailable.is_empty() {
+    let key = output_key(target, read_only=true)
+    guard !unavailable.any(input => nested_keys(input, key)) else {
+      fail("output overlaps a missing input photo: " + target)
+    }
+  }
+}
+
+///|
 /// A destination may be absent. Inspect every component below the chosen
 /// output root so an existing redirected subfolder cannot borrow other files.
 extern "js" fn inspect_delivery(
   root : String,
   target : String,
+  document : Bool,
   receive : (String, Double) -> Unit,
 ) -> String =
-  #| (root, target, receive) => {
+  #| (root, target, document, receive) => {
   #|   const fs = process.getBuiltinModule('fs'), path = process.getBuiltinModule('path');
   #|   try {
   #|     let at = path.resolve(root);
-  #|     const parts = path.relative(at, path.resolve(target)).split(path.sep);
-  #|     if (parts[0] === '..') return 'output outside destination: ' + target;
+  #|     const relative = path.relative(at, path.resolve(target));
+  #|     const parts = relative.split(path.sep);
+  #|     if (path.isAbsolute(relative) || parts[0] === '..') {
+  #|       // Reports may be saved separately, e.g. on a writable drive.
+  #|       return document ? '' : 'output outside destination: ' + target;
+  #|     }
   #|     for (const [i, name] of parts.entries()) {
   #|       at = path.join(at, name);
   #|       const st = fs.lstatSync(at, {bigint:true, throwIfNoEntry:false});
@@ -72,7 +89,7 @@ fn deliver(
     Resume | Verify => {
       let mut id = ""
       let mut size = 0.0
-      let error = inspect_delivery(root, target, (key, bytes) => {
+      let error = inspect_delivery(root, target, false, (key, bytes) => {
         id = key
         size = bytes
       })

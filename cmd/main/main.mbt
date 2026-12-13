@@ -229,6 +229,11 @@ fn run(args : Array[String]) -> Unit raise {
     if arg.has_prefix("--") {
       guard i + 1 < args.length() else { fail("missing value for " + arg) }
       let val = args[i + 1]
+      guard !val.is_empty() && !val.has_prefix("--") else {
+        fail(
+          "missing value for " + arg + " (use ./ for a path starting with --)",
+        )
+      }
       if arg != "--project" && arg != "--report" && arg != "--geojson" {
         direct = true
       }
@@ -330,9 +335,29 @@ fn run(args : Array[String]) -> Unit raise {
       fail("report and GeoJSON output paths overlap")
     }
   }
+  let checking = mode == Resume || mode == Verify
+  let claimed : Map[String, String] = Map([])
+  let unavailable = []
+  if checking {
+    for input in photos {
+      let id = source_identity(input.path)
+      if !id.is_empty() {
+        claimed[id] = "output is an input photo"
+      } else if mode == Resume || !documents.is_empty() {
+        unavailable.push(output_key(input.path, read_only=true))
+      }
+    }
+  }
   for document in documents {
     let error = new_output_path(document)
     guard error.is_empty() else { fail(error) }
+    if checking {
+      let error = inspect_delivery(out, document, true, (_, _) => ())
+      guard error.is_empty() else { fail(error) }
+      protect_inputs(document, unavailable)
+    }
+  }
+  if !documents.is_empty() || (mode == Resume && !unavailable.is_empty()) {
     for photo in photos {
       let output = output_path(
         out,
@@ -343,22 +368,18 @@ fn run(args : Array[String]) -> Unit raise {
           ".xmp"
         },
       )
-      guard !paths_overlap(document, output, read_only~) else {
-        fail("document and photo output paths overlap: " + document)
+      if mode == Resume {
+        protect_inputs(output, unavailable)
+      }
+      for document in documents {
+        guard !paths_overlap(document, output, read_only~) else {
+          fail("document and photo output paths overlap: " + document)
+        }
       }
     }
   }
   let results = []
   let reserved : Map[String, Bool] = Map([])
-  let claimed : Map[String, String] = Map([])
-  if mode == Resume || mode == Verify {
-    for input in photos {
-      let id = source_identity(input.path)
-      if !id.is_empty() {
-        claimed[id] = "output is an input photo"
-      }
-    }
-  }
   for input in photos {
     let photo = input.path
     let status : Json = try {

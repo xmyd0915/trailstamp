@@ -155,6 +155,10 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
       await open(portable.resume);
       assert.ok((await page.locator('header').innerText()).includes('5 张已复用 · 1 张已补齐 · 1 张待处理'));
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      const buttonRows = await page.locator('.filters button').evaluateAll(nodes=>nodes.map(n=>n.offsetTop));
+      assert.equal(buttonRows[0],buttonRows[1]);
+      assert.equal(buttonRows[2],buttonRows[3]);
+      assert.notEqual(buttonRows[1],buttonRows[2]);
       await page.locator('[data-filter="written"]').click();
       assert.equal(await visible(),1);
       assert.equal(await pins(),1);

@@ -30,7 +30,9 @@ fn anchor(report : String, target : String, label : String) -> String {
   "<a href=\"" +
   html(report_link(report, target)) +
   "\">" +
-  html(label) +
+  html(label)
+  .replace_all(old="\\", new="\\<wbr>")
+  .replace_all(old="/", new="/<wbr>") +
   "</a>"
 }
 
@@ -314,6 +316,7 @@ let report_head =
   #|.position-map{margin-bottom:24px;border:1px solid #d4dcd5;border-radius:6px;background:white;overflow:hidden}.map-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:18px 22px}.map-heading h2{font-size:18px;margin:0}.map-heading p{font-size:12px;color:#708177;margin:2px 0 0}.map-controls{display:flex;gap:6px}.map-controls button{padding:5px 12px}.map-frame{position:relative;background:#edf2ec;border-block:1px solid #dce5dc}.map-north{position:absolute;right:18px;top:12px;color:#63786e;font-size:12px;pointer-events:none}
   #|#photo-map{display:block;width:100%;height:340px;touch-action:none;cursor:grab}#photo-map:active{cursor:grabbing}#photo-map:focus-visible{outline:3px solid #bb7938;outline-offset:-3px}.map-pin{cursor:pointer;outline:none}.map-pin circle{fill:#245748;stroke:#fff;stroke-width:2;vector-effect:non-scaling-stroke}.map-pin text{fill:white;font-weight:600;pointer-events:none}.map-pin:hover circle,.map-pin:focus-visible circle{fill:#a2672f;stroke:#744919;stroke-width:3}.map-caption{padding:12px 22px;color:#667a70;font-size:12px}.map-caption p{margin:0 0 3px}#map-count{font-weight:600;color:#345a4a}.map-selection{padding:0 22px 14px;display:flex;gap:14px;align-items:center;font-size:12px}.map-selection:has(button[hidden]){display:none}#map-empty{padding:24px;margin:0;color:#708177}.map-frame #map-empty{position:absolute;inset:0;display:grid;place-content:center}tbody tr:focus{outline:3px solid #bb7938;outline-offset:-3px}
   #|[hidden]{display:none!important}@media(max-width:700px){header,nav,main{padding-left:18px;padding-right:18px}header{padding-top:25px}h1{font-size:26px}
+  #|.filters:has([data-filter="written"]){display:grid;width:100%;grid-template-columns:repeat(2,minmax(0,1fr))}
   #|table,tbody{display:block}thead{display:none}tbody tr{display:block;padding:16px;border-bottom:1px solid #d4dcd5}tbody tr:last-child{border-bottom:0}
   #|td{display:block;border:0;padding:8px 0}.photo{display:flow-root;min-width:0;width:100%}.evidence{min-width:0}td[data-label]::before{content:attr(data-label);display:block;font-size:12px;color:#708177;margin-bottom:5px}}
   #|@media(max-width:700px){#photo-map{height:260px}.map-heading,.map-caption{padding-left:14px;padding-right:14px}.map-controls button{padding:5px 10px}.map-selection{padding-left:14px;padding-right:14px}}

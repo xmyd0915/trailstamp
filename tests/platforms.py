@@ -1,5 +1,6 @@
 """Check camera-time and output identity on the actual host filesystem."""
 import os
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -73,6 +74,22 @@ def check_platforms(folder, work, run):
             assert [row["status"] for row in delivered] == ["located", "located"]
             assert [row["planned_jpeg"] for row in preview] == [row["jpeg"] for row in delivered]
             assert not Path(delivered[0]["jpeg"]).samefile(delivered[1]["jpeg"])
+            # An interrupted two-camera job may have exactly one existing
+            # output directory. Its spelling must not shadow the missing one.
+            for name in ("first", "second"):
+                (case / name).mkdir()
+                shutil.copyfile(photo, case / name / "img.jpg")
+            project = case / "trip.json"
+            project.write_text(json.dumps({
+                "version": 1, "tracks": [str(track)], "out": "partial",
+                "cameras": [{"name": left, "photos": "first", "offset": "-08:00"},
+                            {"name": right, "photos": "second", "offset": "-08:00"}]
+            }), encoding="utf-8")
+            run(*base, "--out", case / "partial" / left, case / "first/img.jpg")
+            present, missing = run("--project", project, "--verify", code=2)
+            assert present["delivery"] == "verified" and "missing" in missing["reason"]
+            assert not (case / "partial" / right).exists()
+            assert [r["delivery"] for r in run("--project", project, "--resume")] == ["reused", "written"]
     assert not list(work.rglob(".trailstamp-names-*")), "filename probes must be cleaned up"
     print("Unicode case identities match the volume; preview and delivery preserve distinct photos.")
 
