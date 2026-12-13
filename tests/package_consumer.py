@@ -43,6 +43,9 @@ def verify():
                              cwd=library, check=True, capture_output=True, text=True, encoding="utf-8")
         assert "--photos DIR" in cli.stdout and "--report FILE.html" in cli.stdout
         assert "--dry-run" in cli.stdout and "--geojson FILE" in cli.stdout
+        assert "--resume" in cli.stdout and "--verify" in cli.stdout
+        assert (library / "tests/delivery.py").is_file()
+        assert (library / f"docs/release-notes-{version}.md").is_file()
     print("A separate JS and Wasm GC application located the Furnace Creek exposure using the packaged module.")
     print("The packaged CLI compiled with directory input and offline report support.")
 

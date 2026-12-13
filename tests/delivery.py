@@ -21,12 +21,52 @@ def snapshot(root):
     return {p: fingerprint(p) for p in root.rglob("*") if p.is_file()}
 
 
+def delivery_demo(folder, root, run):
+    """Start with one delivered photo. Save three offline reports in a new directory."""
+    root.mkdir(parents=True)
+    photos = root / "photos"
+    photos.mkdir()
+    shutil.copyfile(folder / "FurnaceCreekInn.gpx", root / "walk.gpx")
+    for suffix in ("", "2", "3"):
+        name = "FurnaceCreekInn" + suffix + ".jpg"
+        shutil.copyfile(folder / name, photos / name)
+    config = write_project(root, {
+        "version": 1, "tracks": ["walk.gpx"], "format": "jpeg", "out": "tagged",
+        "cameras": [{"name": "Camera", "photos": "photos", "offset": "-08:00"}],
+    })
+    first, = run("--track", root / "walk.gpx", "--offset", "-08:00", "--format", "jpeg",
+                 "--out", root / "tagged/Camera", photos / "FurnaceCreekInn.jpg")
+    kept = Path(first["jpeg"])
+    original = fingerprint(kept)
+    for step, mode, counts in (("before", "--verify", {"verified": 1, "skipped": 2}),
+                               ("resumed", "--resume", {"reused": 1, "written": 2}),
+                               ("verified", "--verify", {"verified": 3})):
+        page = root / (step + ".html")
+        rows = run("--project", config, mode, "--report", page, "--geojson", root / (step + ".geojson"),
+                   code=2 if step == "before" else 0)
+        actions = [row.get("delivery", row["status"]) for row in rows]
+        assert len(rows) == 3 and {a: actions.count(a) for a in actions} == counts, rows
+        assert fingerprint(kept) == original
+        print(page, counts)
+
+
 def check_delivery(folder, work, run):
     work = work / "delivery É & 恢复"
     work.mkdir()
     originals = [folder / ("FurnaceCreekInn" + suffix + ".jpg") for suffix in ("", "2", "3")]
     track = folder / "FurnaceCreekInn.gpx"
     original_state = [fingerprint(p) for p in originals]
+    demo = work / "recovery demo"
+    delivery_demo(folder, demo, run)
+    assert (demo / "before.html").is_file() and (demo / "resumed.html").is_file()
+    assert (demo / "verified.html").is_file()
+    assert all(row["delivery"] == "verified" for row in run("--project", demo / "trip.json", "--verify"))
+    try:
+        delivery_demo(folder, demo, run)
+    except FileExistsError:
+        pass
+    else:
+        raise AssertionError("an existing demo directory must be left alone")
     for fmt, field in (("jpeg", "jpeg"), ("xmp", "sidecar")):
         output = work / fmt
         args = ["--track", track, "--offset", "-08:00", "--format", fmt, "--out", output]
@@ -182,6 +222,21 @@ def check_delivery(folder, work, run):
 
 
 if __name__ == "__main__":
-    from reference import ROOT, run
+    import argparse
+    from reference import HASHES, download_samples, run
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--demo", type=Path, help="create a new folder with three offline reports")
+    parser.add_argument("--samples", type=Path, help="local folder with the fixed Exiv2 samples")
+    options = parser.parse_args()
+    if options.demo and options.demo.exists():
+        parser.error("Choose a new demo folder. Existing results are preserved.")
     with tempfile.TemporaryDirectory(prefix="trailstamp-delivery-") as tmp:
-        check_delivery(ROOT / "_build/reference", Path(tmp), run)
+        folder = options.samples.resolve() if options.samples else Path(tmp) / "samples"
+        if not options.samples:
+            download_samples(folder)
+        for name, digest in HASHES.items():
+            assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == digest, name
+        if options.demo:
+            delivery_demo(folder, options.demo.resolve(), run)
+        else:
+            check_delivery(folder, Path(tmp), run)

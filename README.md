@@ -37,6 +37,34 @@ moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --photos photo
 
 预览中的成功记录标为 `planned`，输出位置写在 `planned_jpeg` 或 `planned_sidecar` 中；页面显示“可定位”和计划路径。确认后去掉 `--dry-run`，并给报告换一个新文件名，再运行一次写出成品。重复的目标路径、已有输出和无法定位的照片都会列出原因。
 
+## 交片中断后接着做
+
+照片拷到一半中断，先用原来的照片、轨迹和校时设置核验，再补齐缺失文件。下面的命令沿用上面的整卡示例。每份报告都用新文件名。
+
+```sh
+moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --photos photos --out tagged --format jpeg --verify --report before.html
+moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --photos photos --out tagged --format jpeg --resume --report resumed.html --geojson resumed.geojson
+moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --photos photos --out tagged --format jpeg --verify --report verified.html
+```
+
+| 成品现状 | `--verify` 核验 | `--resume` 续交 |
+| --- | --- | --- |
+| 与本次计算结果逐字节一致 | 核验通过 | 复用，保留原文件 |
+| 缺失 | 列入待处理 | 补齐 |
+| 有任何字节不同 | 列入待处理 | 列入待处理，保留现有版本 |
+
+核验时不写照片、伴随文件或临时探针。省略 `--report` 和 `--geojson` 就只在终端输出。发现内容不符时，请先检查校时设置、轨迹和后期编辑记录。需要保留两套成品时，另选输出目录。
+
+这两个选项同样适用于 XMP 和多相机行程。核验逐张处理当前输入，无法发现已经从原片目录移走的照片或多余的成品。XMP 核验只比较伴随文件内容。
+
+**用三张实拍照片试一次。** 下面的命令会下载并校验固定来源的 Exiv2 样本，在新目录中模拟只交付第一张就中断的情况。已下载样本时可加 `--samples` 指定目录。
+
+```sh
+python tests/delivery.py --demo recovery
+```
+
+按顺序打开 `recovery/before.html`、`resumed.html`、`verified.html`。第一次核验发现两张缺片，续交时复用一张、补齐两张，最后三张全部通过。报告可按结果筛选，GeoJSON 只包含当次成功的照片。[核验范围与输出字段](docs/compatibility.md#断点续交与核验)
+
 ## 在结果页查看拍摄位置
 
 HTML 报告自动附带离线位置总览，预览和正式交付都可使用。点上的数字表示组内照片张数。点击一个点，列表会显示对应照片并跳到第一张；照片下方的“返回位置总览”可以回到视图，“清除位置选择”恢复整组列表。
@@ -114,7 +142,7 @@ moon run cmd/main --target js -- --project trip.json --report tagged/index.html 
 
 每台相机可省略 `sync`、填一个固定偏差或两个漂移校准点。每个对时点同时记录相机时间与真实时间，均需带时区；两点校准只用于两点之间的照片。照片自己的 Exif 时区仍优先于 `offset`。报告中可以搜索相机名称，逐张查看校时前 UTC、校正毫秒数并展开对时记录。JSON 状态行和 GeoJSON 同样保留这些信息。
 
-程序会在写片前检查整份配置。字段拼错、重复 JSON 键、相机目录重叠、输出相机名称在当前磁盘上冲突时会直接指出原因。相机名称可以包含中文与空格，但不能使用路径分隔符、Windows 保留名称或以点、空格结尾。`--project` 仅与 `--dry-run`、`--report`、`--geojson` 组合；轨迹、照片、格式、时区等参数统一放在配置里。[配置字段与结果对照](docs/compatibility.md#多相机行程配置)
+程序会在写片前检查整份配置。字段拼错、重复 JSON 键、相机目录重叠、输出相机名称在当前磁盘上冲突时会直接指出原因。相机名称可以包含中文与空格，但不能使用路径分隔符、Windows 保留名称或以点、空格结尾。轨迹、照片、格式和时区统一写入配置。`--project` 可以加 `--report`、`--geojson`，还可以从 `--dry-run`、`--resume`、`--verify` 中选一个。[配置字段与结果对照](docs/compatibility.md#多相机行程配置)
 
 也可以先生成一份完整演示，再运行上面的两条命令（将 `trip.json` 换成 `demo/trip.json`，报告可放在 `demo` 下）。演示下载固定版本的 Exiv2 照片与轨迹，使用副本构造两台相机的不同钟表设置，原始公开照片保持不变。
 
@@ -146,11 +174,11 @@ Furnace Creek 的三张照片可以由两份不同版本的 GPX 连续定位。�
 
 ## 在自己的 MoonBit 程序中定位
 
-在自己的项目目录安装定位库，再在所用的 `moon.pkg` 中导入 `"xmyd0915/trailstamp" @trail`。[MoonCakes API 文档](https://mooncakes.io/docs/xmyd0915/trailstamp@0.5.0)
+在自己的项目目录安装定位库，再在所用的 `moon.pkg` 中导入 `"xmyd0915/trailstamp" @trail`。[MoonCakes API 文档](https://mooncakes.io/docs/xmyd0915/trailstamp@0.6.0)
 
 ```sh
 moon update
-moon add xmyd0915/trailstamp@0.5.0
+moon add xmyd0915/trailstamp@0.6.0
 ```
 
 照片索引、旅行日志等程序可以把每个连续的轨迹段作为一组 `Fix` 传给 `TrackLog::new`，再把 UTC 毫秒时间传给 `locate_with_sources`。返回结果包含位置、原始轨迹段在数组中的索引和采样区间。随包示例使用 Furnace Creek 的两个实际 GPS 点，计算中间那张照片的位置。[完整示例](examples/library/main.mbt)
