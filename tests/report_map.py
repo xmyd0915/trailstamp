@@ -1,5 +1,6 @@
 """Check offline position overviews against actual CLI and GeoJSON output."""
 import json
+import os
 import shutil
 import unicodedata
 from html.parser import HTMLParser
@@ -97,6 +98,11 @@ def check_map(folder, work, run):
     assert staging.resolve().parent == root.resolve() and moved.resolve().parent == root.resolve()
     staging.rename(moved)
     received = moved / "成品照片"
+    # ZIP tools often preserve only whole seconds. Exercise actual browser
+    # reads on that boundary, keeping every original photograph untouched.
+    for copy in received.rglob("*"):
+        if copy.is_file() and copy.suffix.lower() in (".jpg", ".jpeg"):
+            os.utime(copy, (1704067200, 1704067200))
     (root / "empty-folder").mkdir()
     edited = root / "incomplete"
 

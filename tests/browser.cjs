@@ -277,6 +277,34 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
     assert.equal(await page.locator('[data-result="verified"]').count(),3);
     assert.equal(await page.locator('#differences').inputValue(),'');
     assert.equal(await page.locator('#show-differences').isVisible(),false);
+    // Reproduce a transient WebKit file read without relying on timing.
+    // Supply altered bytes on recovery: the digest must still be checked.
+    const reads=await page.evaluate(async()=>{
+      const entry=JSON.parse(document.getElementById('inventory').textContent).files[0];
+      const check=async(name,failures,mtime)=>{
+        let attempts=0;
+        await window.verify([{
+          webkitRelativePath:'delivery/'+entry.path,size:entry.bytes,lastModified:mtime,
+          async arrayBuffer(){
+            if(++attempts<=failures)throw new DOMException('test read',name);
+            return new ArrayBuffer(entry.bytes);
+          }
+        }]);
+        const row=[...document.querySelectorAll('li[data-name]')].find(n=>n.dataset.name===entry.path);
+        return [row.dataset.result,attempts];
+      };
+      return [
+        await check('NotFoundError',3,1704067200000),
+        await check('NotFoundError',100,1704067200000),
+        await check('NotFoundError',3,1704067200001),
+        await check('NotAllowedError',3,1704067200000)
+      ];
+    });
+    assert.deepEqual(reads[0],['changed',4]);
+    assert.equal(reads[1][0],'unreadable');
+    assert.equal(reads[1][1],20);
+    assert.deepEqual(reads.slice(2),[['unreadable',1],['unreadable',1]]);
+    assert.ok((await page.locator('#hint').innerText()).includes('重新选择目录'));
     await open('sidecars.html');
     await choose('xmp','pass');
     assert.equal(await page.locator('[data-result="verified"]').count(),3);

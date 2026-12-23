@@ -163,6 +163,16 @@ let receipt_script =
   #|  select('all');
   #|  draw(expected.map(e=>({...e,status:'pending'})));
   #|}
+  #|async function readBytes(file){
+  #|  // Windows WebKit can intermittently report NotFoundError when a ZIP
+  #|  // extractor has rounded the modification time to a whole second.
+  #|  // Only retry reads on the same selected File. Never retry a bad digest.
+  #|  const limit=file.lastModified%1000===0?20:1;
+  #|  for(let attempt=1;;attempt++){
+  #|    try{return await file.arrayBuffer();}
+  #|    catch(err){if(err.name!=='NotFoundError'||attempt>=limit)throw err;}
+  #|  }
+  #|}
   #|async function verify(files){
   #|  input.disabled=true;
   #|  reset();
@@ -188,7 +198,7 @@ let receipt_script =
   #|        row.actualSize=file.size;
   #|        row.status='changed';
   #|        if(file.size===entry.bytes)try{
-  #|          const bytes=await file.arrayBuffer();
+  #|          const bytes=await readBytes(file);
   #|          const digest=await crypto.subtle.digest('SHA-256',bytes);
   #|          row.actualDigest=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
   #|          if(row.actualDigest===entry.sha256)row.status='verified';
@@ -205,9 +215,11 @@ let receipt_script =
   #|    const problems=rows.filter(r=>issue(r.status)).length;
   #|    if(problems){
   #|      const counts=Object.keys(labels).filter(issue).map(k=>[labels[k],rows.filter(r=>r.status===k).length]).filter(x=>x[1]);
+  #|      const hints=counts.map(pair=>pair.join(' '));
+  #|      if(rows.some(r=>r.status==='unreadable'))hints.push('请确认文件仍在本机，重新选择目录或改用命令行核验');
   #|      $('differences').value=rows.filter(r=>issue(r.status)).map(r=>labels[r.status]+'  '+r.path.replace(/[\r\n\t]/g,' ')).join('\n');
   #|      $('show-differences').hidden=false;
-  #|      state('issues',problems+' 项待处理',counts.map(pair=>pair.join(' ')).join(' · '));
+  #|      state('issues',problems+' 项待处理',hints.join(' · '));
   #|    }else state('pass',expected.length+' 份文件全部相符','所选目录中的照片和伴随文件与交付清单一致。');
   #|  }catch(err){
   #|    reset();
