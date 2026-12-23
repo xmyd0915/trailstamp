@@ -207,11 +207,32 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
     }
     const receipt=JSON.parse(fs.readFileSync(path.join(root,'receipt-test.json'),'utf8'));
     await open(receipt.page);
+    const picker=page.locator('#folder');
     const choose = async (name,state) => {
-      await page.locator('#folder').evaluate(el=>el.dataset.used='yes');
-      await page.locator('#folder').setInputFiles(path.join(root,name));
+      // Observe this specific input before clicking. The page replaces it when
+      // verification finishes, including when selecting the same folder again.
+      await picker.evaluate(el=>{
+        el.dataset.used='yes';
+        window.folderEvents=[];
+        for(const type of ['input','change','cancel'])el.addEventListener(type,()=>{
+          window.folderEvents.push([type,el.files.length]);
+        },{capture:true,once:true});
+      });
+      const [chooser]=await Promise.all([page.waitForEvent('filechooser'),picker.click()]);
+      try {
+        await chooser.setFiles(path.join(root,name),{timeout:10000});
+      } catch (error) {
+        const events=await page.evaluate(()=>window.folderEvents);
+        console.log(engine+' selection '+name+' received '+JSON.stringify(events));
+        // WebKit can finish enumerating the directory before the driver
+        // observes input. Require independent evidence from the real control.
+        if(engine!=='webkit'||error.name!=='TimeoutError'||
+           !events.some(([type,n])=>type==='input'&&n>0))throw error;
+      }
       await page.waitForFunction(expected=>document.body.dataset.state===expected,state,{timeout:10000});
-      assert.equal(await page.locator('#folder').getAttribute('data-used'),null);
+      const events=await page.evaluate(()=>window.folderEvents);
+      assert.ok(events.some(([type,n])=>type==='change'&&n>0),JSON.stringify(events));
+      assert.equal(await picker.getAttribute('data-used'),null);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     };
     assert.equal(await page.locator('body').getAttribute('data-state'),'ready');
@@ -219,7 +240,6 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
     await choose(receipt.folder,'pass');
     assert.equal(await page.locator('[data-result="verified"]').count(),3);
     // Some engines dispatch cancel instead of change for an empty directory.
-    const picker=page.locator('#folder');
     await picker.evaluate(el=>el.addEventListener('cancel',()=>window.selectionCancelled=true,{once:true}));
     try {
       await picker.setInputFiles(path.join(root,'empty-folder'),{timeout:4500});
@@ -254,6 +274,7 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
     assert.equal(await page.locator('[data-result="pending"]').count(),3);
     await choose(receipt.folder,'pass');
     assert.equal(await page.locator('li[data-name]:visible').count(),3);
+    assert.equal(await page.locator('[data-result="verified"]').count(),3);
     assert.equal(await page.locator('#differences').inputValue(),'');
     assert.equal(await page.locator('#show-differences').isVisible(),false);
     await open('sidecars.html');
