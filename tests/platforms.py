@@ -1,5 +1,7 @@
 """Check camera-time and output identity on the actual host filesystem."""
 import os
+import plistlib
+import re
 import json
 from pathlib import Path
 import subprocess
@@ -94,10 +96,59 @@ def check_platforms(folder, work, run):
     print("Unicode case identities match the volume; preview and delivery preserve distinct photos.")
 
 
+def attached_images():
+    info = subprocess.check_output(["hdiutil", "info", "-plist"])
+    return plistlib.loads(info)["images"]
+
+
+def detach_image(image, inspect_images, detach, sleep):
+    for delay in (0, 1, 2, 4, 8):
+        if delay:
+            sleep(delay)
+        current = [entry for entry in inspect_images()
+                   if entry.get("image-path") and Path(entry["image-path"]).resolve() == image]
+        if not current:
+            if not delay:
+                raise RuntimeError(f"Cannot identify the attached test image {image}")
+            return  # The previous detach completed asynchronously.
+        device = next((e["dev-entry"] for e in current[0]["system-entities"]
+                       if re.fullmatch(r"/dev/disk[0-9]+", e.get("dev-entry", ""))), None)
+        if not device or len(current) != 1:
+            raise RuntimeError(f"Cannot identify the device for {image}")
+        result = detach(device)
+        if result.returncode == 0:
+            return
+        if result.returncode not in (2, 16):  # Device gone or temporarily busy.
+            result.check_returncode()
+    result.check_returncode()
+
+
+def check_volume_retry():
+    # macOS can remove the mount point on the first attempt and still say
+    # "resource busy". The original image, not the mount, identifies a retry.
+    image = Path("photos.sparseimage").resolve()
+    entries = [{"image-path": str(image), "system-entities": [
+        {"dev-entry": "/dev/disk14"}, {"dev-entry": "/dev/disk14s1"}]}]
+    attempts = []
+
+    def detach(device):
+        attempts.append(device)
+        return subprocess.CompletedProcess([], 16 if len(attempts) == 1 else 0)
+
+    detach_image(image, lambda: entries, detach, lambda _: None)
+    assert attempts == ["/dev/disk14", "/dev/disk14"]
+    attempts.clear()
+    snapshots = iter([entries, [{"image-path": str(image.parent / "other.sparseimage"),
+                                "system-entities": [{"dev-entry": "/dev/disk14"}]}]])
+    detach_image(image, lambda: next(snapshots), detach, lambda _: None)
+    assert attempts == ["/dev/disk14"]
+
+
 def verify_mac_volumes():
     if sys.platform != "darwin":
         raise SystemExit("macOS volume verification requires macOS")
     from reference import download_samples, verify
+    check_volume_retry()
     # All images and mount points belong to this one scratch directory.
     scratch = Path(tempfile.mkdtemp(prefix="trailstamp-volumes-")).resolve()
     samples = scratch / "samples"
@@ -124,15 +175,8 @@ def verify_mac_volumes():
         finally:
             if attached:
                 # If detach fails, keep the image and mount intact for diagnosis.
-                for delay in (0, 1, 2, 4):
-                    if delay:
-                        time.sleep(delay)
-                    result = subprocess.run(["hdiutil", "detach", str(mount)])
-                    if result.returncode == 0:
-                        break
-                    if result.returncode != 16:  # temporary filesystem/indexer activity
-                        result.check_returncode()
-                result.check_returncode()
+                detach_image(image, attached_images,
+                             lambda device: subprocess.run(["hdiutil", "detach", device]), time.sleep)
         # Discard the owned image after detaching. macOS may still create
         # metadata on exFAT; recursively emptying a mounted volume races it.
         image.unlink()
