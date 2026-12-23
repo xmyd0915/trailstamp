@@ -19,6 +19,7 @@ from platforms import check_platforms
 from project import check_project
 from project_paths import check_project_paths
 from delivery import check_delivery
+from manifest import check_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = "https://raw.githubusercontent.com/Exiv2/exiv2/95e9f03b7ffb95083900a0e19c9bfbb64d4ca29e/test/data/"
@@ -331,6 +332,7 @@ def verify(folder, work, exiftool=None, pixels=False, gis=False):
     check_project(folder, work, run, EXPECTED, jpeg_parts, exiftool, pixels)
     check_project_paths(folder, work, run)
     check_delivery(folder, work, run)
+    check_manifest(folder, work, run)
     check_preview(folder, work, run)
     check_geojson(folder, work, run, EXPECTED, gis=gis)
     check_output_paths(folder, work, run)

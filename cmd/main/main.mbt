@@ -11,6 +11,8 @@ let usage =
   #|  --dry-run           preview locations and destinations without writing JPEGs or XMPs
   #|  --resume            reuse byte-identical outputs and create missing ones only
   #|  --verify            check outputs against the current inputs without writing photos
+  #|  --manifest FILE.json    create a portable inventory for a complete delivery
+  #|  trailstamp --check-manifest FILE.json [--folder DIR]    verify a received folder offline
   #|  --geojson FILE      export located or previewed photo positions for GIS tools
   #|Use a separate output folder for JPEG copies. Each photo produces one JSON status line.
 
@@ -190,6 +192,10 @@ fn run(args : Array[String]) -> Unit raise {
     println(usage)
     return
   }
+  if args[0] == "--check-manifest" {
+    verify_manifest(args)
+    return
+  }
   let tracks = []
   let photos : Array[PhotoInput] = []
   let mut project = ""
@@ -197,6 +203,7 @@ fn run(args : Array[String]) -> Unit raise {
   let mut photo_dir = ""
   let mut report = ""
   let mut geojson = ""
+  let mut manifest = ""
   let anchors = []
   let mut out = ""
   let mut offset = ""
@@ -234,7 +241,10 @@ fn run(args : Array[String]) -> Unit raise {
           "missing value for " + arg + " (use ./ for a path starting with --)",
         )
       }
-      if arg != "--project" && arg != "--report" && arg != "--geojson" {
+      if arg != "--project" &&
+        arg != "--report" &&
+        arg != "--geojson" &&
+        arg != "--manifest" {
         direct = true
       }
       match arg {
@@ -247,6 +257,12 @@ fn run(args : Array[String]) -> Unit raise {
         "--track" => tracks.push(val)
         "--out" => out = val
         "--report" => report = val
+        "--manifest" => {
+          guard manifest.is_empty() && val.has_suffix(".json") else {
+            fail("supply one --manifest FILE.json")
+          }
+          manifest = val
+        }
         "--geojson" => geojson = val
         "--photos" => {
           guard photo_dir.is_empty() else {
@@ -283,11 +299,15 @@ fn run(args : Array[String]) -> Unit raise {
     }
   }
   let preview = mode == Preview
+  let handoff = !manifest.is_empty()
+  guard !(handoff && preview) else {
+    fail("a handoff needs actual files, not --dry-run")
+  }
   let read_only = mode == Verify
   if !project.is_empty() {
     guard !direct else {
       fail(
-        "--project accepts --dry-run, --resume or --verify, plus --report and --geojson",
+        "--project accepts --dry-run, --resume or --verify, plus --report, --geojson and --manifest",
       )
     }
     let trip = read_project(project, read_only~) catch {
@@ -330,12 +350,38 @@ fn run(args : Array[String]) -> Unit raise {
   if !geojson.is_empty() {
     documents.push(geojson)
   }
-  if documents.length() == 2 {
-    guard !paths_overlap(documents[0], documents[1], read_only~) else {
-      fail("report and GeoJSON output paths overlap")
+  let inventory : Array[ManifestFile] = []
+  if handoff {
+    documents.push(manifest)
+    let seen : Map[String, Bool] = Map([])
+    for input in photos {
+      let name = manifest_name(input.relative) +
+        (if jpeg { "" } else { ".xmp" })
+      validate_entry(name, seen)
+      let path = output_path(
+        out,
+        input.relative,
+        if jpeg {
+          ""
+        } else {
+          ".xmp"
+        },
+      )
+      let error = inspect_delivery(out, path, false, (_, _) => ())
+      guard error.is_empty() else { fail(error) }
     }
   }
-  let checking = mode == Resume || mode == Verify
+  for i, document in documents {
+    guard !(handoff && is_media(document)) else {
+      fail("document uses a media filename")
+    }
+    for j in 0..<i {
+      guard !paths_overlap(document, documents[j], read_only~) else {
+        fail("document output paths overlap")
+      }
+    }
+  }
+  let checking = mode == Resume || mode == Verify || handoff
   let claimed : Map[String, String] = Map([])
   let unavailable = []
   if checking {
@@ -368,7 +414,7 @@ fn run(args : Array[String]) -> Unit raise {
           ".xmp"
         },
       )
-      if mode == Resume {
+      if mode == Resume || handoff {
         protect_inputs(output, unavailable)
       }
       for document in documents {
@@ -410,6 +456,13 @@ fn run(args : Array[String]) -> Unit raise {
         @utf8.encode(sidecar(fix))
       }
       let delivery = deliver(mode, out, target, content, reserved, claimed)
+      if handoff {
+        inventory.push({
+          path: manifest_name(input.relative) + (if jpeg { "" } else { ".xmp" }),
+          size: content.length(),
+          digest: file_digest(content),
+        })
+      }
       let fields : Map[String, Json] = {
         "photo": Json::string(photo),
         "relative": Json::string(input.relative),
@@ -466,6 +519,24 @@ fn run(args : Array[String]) -> Unit raise {
     println(status.stringify())
     if !documents.is_empty() {
       results.push(status)
+    }
+  }
+  if handoff {
+    inventory.sort_by((a, b) => handoff_order(a.path, b.path))
+    if inventory.length() == photos.length() &&
+      check_handoff(out, inventory, (path, status) => {
+        if status != "verified" {
+          stderr(status + ": " + path)
+        }
+      }) {
+      let error = save_output(
+        manifest,
+        @utf8.encode(manifest_json(inventory).stringify()),
+      )
+      guard error.is_empty() else { fail("saving manifest failed: " + error) }
+    } else {
+      stderr("handoff incomplete: no manifest written")
+      exit_status(2)
     }
   }
   if !geojson.is_empty() {
