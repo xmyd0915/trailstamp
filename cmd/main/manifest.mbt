@@ -24,6 +24,21 @@ extern "js" fn is_media(name : String) -> Bool =
   #| name => /\.(?:jpe?g|xmp)$/i.test(name)
 
 ///|
+/// A document written after the scan must not materialize as a photo.
+/// NTFS streams can create a differently named, otherwise empty host file.
+extern "js" fn handoff_document_name(name : String) -> String =
+  #| name => {
+  #|   const path=process.getBuiltinModule('path');
+  #|   if (name.endsWith('/') || name.endsWith(path.sep)) return '';
+  #|   const full=path.resolve(name);
+  #|   if (process.platform==='win32') {
+  #|     const parts=full.slice(path.parse(full).root.length).split(path.sep);
+  #|     if (parts.some(part=>/:|[. ]$/.test(part))) return '';
+  #|   }
+  #|   return path.basename(full);
+  #| }
+
+///|
 extern "js" fn valid_digest(text : String) -> Bool =
   #| text => /^[0-9a-f]{64}$/.test(text)
 
@@ -68,7 +83,32 @@ fn manifest_json(files : Array[ManifestFile]) -> Json {
 }
 
 ///|
+/// Check the directory itself before opening the inventory or creating photos.
+/// The sender may be about to create a new delivery folder.
+extern "js" fn handoff_root_error(folder : String, creating : Bool) -> String =
+  #| (folder,creating) => {
+  #|   try {
+  #|     const path=process.getBuiltinModule('path').resolve(folder);
+  #|     const st=process.getBuiltinModule('fs').lstatSync(path,{throwIfNoEntry:false});
+  #|     return (st ? st.isDirectory() : creating) ? '' : 'expected a regular delivery directory: '+folder;
+  #|   } catch(err) { return err.message; }
+  #| }
+
+///|
+extern "js" fn regular_manifest(path : String) -> Bool =
+  #| path => {
+  #|   try {
+  #|     const st=process.getBuiltinModule('fs').lstatSync(path);
+  #|     return st.isFile() && st.nlink<=1;
+  #|   }
+  #|   catch { return false; }
+  #| }
+
+///|
 fn read_manifest(file : String) -> Array[ManifestFile] raise {
+  guard !handoff_document_name(file).is_empty() && regular_manifest(file) else {
+    fail("expected a regular manifest file: " + file)
+  }
   let text = @utf8.decode(load(file))
   let value = @json.parse(
     if text.has_prefix("\uFEFF") {
@@ -142,11 +182,11 @@ extern "js" fn compare_handoff(
   #|   let fd;
   #|   try {
   #|     const st=fs.lstatSync(path,{bigint:true});
-  #|     if (!st.isFile()) return 'unsafe';
+  #|     if (!st.isFile() || st.nlink>1n) return 'unsafe';
   #|     if (st.size!==BigInt(size)) return 'changed';
   #|     fd=fs.openSync(path,'r');
   #|     const actual=fs.fstatSync(fd,{bigint:true});
-  #|     if (!actual.isFile() || actual.dev!==st.dev || actual.ino!==st.ino) return 'unsafe';
+  #|     if (!actual.isFile() || actual.nlink>1n || actual.dev!==st.dev || actual.ino!==st.ino) return 'unsafe';
   #|     const hash=process.getBuiltinModule('crypto').createHash('sha256');
   #|     const buf=new Uint8Array(Math.min(size,262144));
   #|     let total=0;
@@ -216,12 +256,14 @@ fn verify_manifest(args : Array[String]) -> Unit raise {
     !args[1].has_prefix("--") else {
     fail("expected --check-manifest FILE.json [--folder DIR]")
   }
-  let files = read_manifest(args[1])
   let folder = if args.length() == 4 {
     args[3]
   } else {
     project_path(args[1], ".")
   }
+  let error = handoff_root_error(folder, false)
+  guard error.is_empty() else { fail(error) }
+  let files = read_manifest(args[1])
   let ok = check_handoff(folder, files, (name, status) => {
     let row : Json = {
       "path": Json::string(name),

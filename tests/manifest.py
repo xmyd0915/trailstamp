@@ -1,6 +1,8 @@
 """Check portable JPEG and XMP handoff without any camera inputs."""
+import errno
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -98,6 +100,16 @@ def check_manifest(folder, work, run):
         "path": image.name, "bytes": len(blob), "sha256": hashlib.sha256(blob).hexdigest()
     }])), encoding="utf-8-sig")
     assert run("--check-manifest", foreign) == [{"path": "frame.JPG", "status": "verified"}]
+    # A second name outside the batch can change the underlying file.
+    alias = root / "other-name.jpg"
+    try:
+        os.link(image, alias)
+    except OSError as error:
+        if error.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS):
+            raise
+    else:
+        assert run("--check-manifest", foreign, code=2) == [{"path": image.name, "status": "unsafe"}]
+        alias.unlink()
     image.write_bytes(blob[:-1] + b"x")
     assert run("--check-manifest", foreign, code=2)[0]["status"] == "changed"
     for bad in ("../a.xmp", "/etc/test.jpg", "a//b.jpg", "a/./b.jpg", "\\\\share\\file.jpg",
@@ -127,6 +139,39 @@ def check_manifest(folder, work, run):
                   ("--manifest", out / "photo.xmp")):
         assert not run(*args, *flags, code=1)
         assert not out.exists()
+
+    # Node can normalize these to a new media file after the inventory scan.
+    invalid_targets = [("--manifest", out / "list.json", "--geojson", str(out / "ghost.jpg") + os.sep)]
+    if os.name == "nt":
+        invalid_targets.extend([
+            ("--manifest", out / "ghost.jpg:check.json"),
+            ("--receipt", out / "ghost.jpg:check.html"),
+            ("--manifest", out / "list.json", "--report", out / "ghost.jpg::$DATA"),
+            ("--manifest", out / "list.json", "--geojson", out / "ghost.jpg. "),
+        ])
+    for flags in invalid_targets:
+        assert not run(*args, *flags, code=1)
+        assert not out.exists(), flags
+
+    # Never write photos through a redirected delivery root and only then
+    # discover that the receiver cannot check it.
+    outside = root / "other card"
+    outside.mkdir()
+    redirected = root / "redirected"
+    if link_directory(redirected, outside):
+        for mode in ([], ["--resume"]):
+            assert not run(*common, "--out", redirected, *mode,
+                           "--manifest", redirected / "check.json", code=1)
+            assert not list(outside.iterdir())
+        assert not run("--check-manifest", foreign, "--folder", redirected, code=1)
+    linked_manifest = root / "link.json"
+    try:
+        linked_manifest.symlink_to(foreign)
+    except OSError as error:
+        if error.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP) and getattr(error, "winerror", None) != 1314:
+            raise
+    else:
+        assert not run("--check-manifest", linked_manifest, "--folder", large, code=1)
 
     # A partially successful project must not make a complete handoff.
     trip = root / "project"

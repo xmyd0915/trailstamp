@@ -341,6 +341,10 @@ fn run(args : Array[String]) -> Unit raise {
   if !anchors.is_empty() {
     ignore(@trail.correct_clock(anchors[0].0, anchors))
   }
+  if handoff {
+    let error = handoff_root_error(out, mode != Verify)
+    guard error.is_empty() else { fail(error) }
+  }
   if !photo_dir.is_empty() {
     let error = scan_photos(photo_dir, out, (path, relative) => {
       photos.push({ path, relative, camera: None, })
@@ -386,8 +390,11 @@ fn run(args : Array[String]) -> Unit raise {
     }
   }
   for i, document in documents {
-    guard !(handoff && is_media(document)) else {
-      fail("document uses a media filename")
+    if handoff {
+      let name = handoff_document_name(document)
+      guard !name.is_empty() && !is_media(name) else {
+        fail("expected a separate non-media document: " + document)
+      }
     }
     for j in 0..<i {
       guard !paths_overlap(document, documents[j], read_only~) else {
