@@ -17,3 +17,5 @@ TrailStamp 的自有源码采用 [MIT 许可证](../LICENSE)，版权人为 xmyd
 ExifTool、Pillow 和 Fiona/GDAL 是测试时独立安装的读者，摄影者运行定位命令不需要安装它们。`python tests/package_consumer.py` 检查源码包里的 MIT 全文和文件清单，再在独立目录编译定位库与命令行。
 
 离线位置总览的 SVG 与页面代码由项目源码生成。`tests/browser.cjs` 是本项目的浏览器回归源码；运行该回归时另行安装 Playwright 及 Chromium、Firefox、WebKit 测试浏览器，它们不随 TrailStamp 发行包提供，使用报告也不需要安装它们。
+
+接收方核验页中的界面、矢量图和脚本来自本项目的 [receipt.mbt](../cmd/main/receipt.mbt)。生成的 HTML 不嵌入 MoonBit 编译运行库或第三方脚本。SHA-256 由本机 Node.js 或浏览器的 Web Crypto 接口计算，页面不引用外部资源。

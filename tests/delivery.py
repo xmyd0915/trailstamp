@@ -77,17 +77,29 @@ def delivery_demo(folder, root, run):
                  "--out", root / "tagged/Camera", photos / "FurnaceCreekInn.jpg")
     kept = Path(first["jpeg"])
     original = fingerprint(kept)
+    handoff = ["--receipt", root / "tagged/check.html", "--manifest", root / "tagged/manifest.json"]
     for step, mode, counts in (("before", "--verify", {"verified": 1, "skipped": 2}),
                                ("resumed", "--resume", {"reused": 1, "written": 2}),
                                ("verified", "--verify", {"verified": 3})):
         page = root / (step + ".html")
         rows = run("--project", config, mode, "--report", page, "--geojson", root / (step + ".geojson"),
+                   *(handoff if step == "verified" else []),
                    code=2 if step == "before" else 0)
         actions = [row.get("delivery", row["status"]) for row in rows]
         assert len(rows) == 3 and {a: actions.count(a) for a in actions} == counts, rows
         assert fingerprint(kept) == original
         # A redirected Windows console may not encode the parent folder.
         print(page.name, counts)
+    # Construct a separate, intentionally incomplete copy. The delivered
+    # originals and the first two reporting stages stay intact.
+    damaged = root / "incomplete/Camera"
+    damaged.mkdir(parents=True)
+    shutil.copyfile(kept, damaged / kept.name)
+    changed = kept.with_name("FurnaceCreekInn2.jpg")
+    raw = changed.read_bytes()
+    (damaged / changed.name).write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+    shutil.copyfile(kept, damaged / "extra.jpg")
+    print("Open tagged/check.html and select tagged, then incomplete.")
 
 
 def check_delivery(folder, work, run):
@@ -101,6 +113,12 @@ def check_delivery(folder, work, run):
     delivery_demo(folder, demo, run)
     assert (demo / "before.html").is_file() and (demo / "resumed.html").is_file()
     assert (demo / "verified.html").is_file()
+    assert (demo / "tagged/check.html").is_file()
+    manifest = demo / "tagged/manifest.json"
+    intact = run("--check-manifest", manifest)
+    assert [row["status"] for row in intact] == ["verified"] * 3
+    changes = run("--check-manifest", manifest, "--folder", demo / "incomplete", code=2)
+    assert [row["status"] for row in changes] == ["verified", "changed", "missing", "extra"]
     assert all(row["delivery"] == "verified" for row in run("--project", demo / "trip.json", "--verify"))
     try:
         delivery_demo(folder, demo, run)

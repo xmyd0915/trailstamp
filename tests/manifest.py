@@ -86,6 +86,20 @@ def check_manifest(folder, work, run):
 
     invalid = root / "invalid.json"
     normal = json.loads(text)
+    # A receiver can also consume an inventory from a separate tool.
+    # This fixture spans several read buffers and needs no EXIF or GPX.
+    large = root / "independent"
+    large.mkdir()
+    blob = bytes(range(256)) * 3073
+    image = large / "frame.JPG"
+    image.write_bytes(blob)
+    foreign = large / "receipt.json"
+    foreign.write_text(json.dumps(dict(normal, files=[{
+        "path": image.name, "bytes": len(blob), "sha256": hashlib.sha256(blob).hexdigest()
+    }])), encoding="utf-8-sig")
+    assert run("--check-manifest", foreign) == [{"path": "frame.JPG", "status": "verified"}]
+    image.write_bytes(blob[:-1] + b"x")
+    assert run("--check-manifest", foreign, code=2)[0]["status"] == "changed"
     for bad in ("../a.xmp", "/etc/test.jpg", "a//b.jpg", "a/./b.jpg", "\\\\share\\file.jpg",
                 "C:/private/file.jpg", "A:x.jpg", "NUL.jpg", "x./y.jpg", "x/a.jpg ", "x/\n.jpg",
                 "a.txt", "folder\\photo.jpg"):

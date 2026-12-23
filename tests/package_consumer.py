@@ -44,6 +44,9 @@ def verify():
         assert "--photos DIR" in cli.stdout and "--report FILE.html" in cli.stdout
         assert "--dry-run" in cli.stdout and "--geojson FILE" in cli.stdout
         assert "--resume" in cli.stdout and "--verify" in cli.stdout
+        assert "--manifest" in cli.stdout and "--check-manifest" in cli.stdout and "--receipt" in cli.stdout
+        for handoff in ("tests/manifest.py", "cmd/main/manifest.mbt", "cmd/main/receipt.mbt", "docs/handoff.md"):
+            assert (library / handoff).is_file(), handoff
         assert (library / "tests/delivery.py").is_file()
         assert (library / f"docs/release-notes-{version}.md").is_file()
     print("A separate JS and Wasm GC application located the Furnace Creek exposure using the packaged module.")
