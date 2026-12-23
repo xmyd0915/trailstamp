@@ -96,7 +96,8 @@ let receipt_script =
   #|const $=id=>document.getElementById(id);
   #|const expected=JSON.parse($('inventory').textContent).files;
   #|const labels={pending:'待核验',verified:'相符',changed:'内容不符',missing:'缺失',extra:'额外文件',unreadable:'读取失败',ambiguous:'文件名冲突'};
-  #|const input=$('folder'), bar=document.querySelector('progress');
+  #|let input=$('folder');
+  #|const blank=input.cloneNode(false), bar=document.querySelector('progress');
   #|const issue=s=>s!=='verified'&&s!=='pending';
   #|const human=n=>n>=1048576?(n/1048576).toFixed(2)+' MB':n>=1024?(n/1024).toFixed(1)+' KB':n+' B';
   #|$('volume').textContent='清单含 '+expected.length+' 份文件 · '+human(expected.reduce((a,f)=>a+f.bytes,0));
@@ -213,8 +214,7 @@ let receipt_script =
   #|    state('error','未完成核验',err.message);
   #|  }finally{
   #|    bar.hidden=true;
-  #|    input.disabled=false;
-  #|    input.value='';
+  #|    renewPicker();
   #|    $('choose').textContent='重新选择目录';
   #|  }
   #|}
@@ -226,12 +226,21 @@ let receipt_script =
   #|  $('differences').select();
   #|});
   #|for(const b of document.querySelectorAll('nav button')) b.addEventListener('click',()=>select(b.id));
-  #|input.addEventListener('change',()=>verify([...input.files]));
-  #|input.addEventListener('cancel',()=>{
+  #|function renewPicker(){
+  #|  // A fresh input lets WebKit select a previously checked folder again.
+  #|  const next=blank.cloneNode(false), focused=document.activeElement===input;
+  #|  next.addEventListener('change',()=>verify([...next.files]));
+  #|  next.addEventListener('cancel',cancelSelection);
+  #|  input.replaceWith(next);
+  #|  input=next;
+  #|  if(focused)input.focus({preventScroll:true});
+  #|}
+  #|function cancelSelection(){
   #|  if(input.disabled)return;
   #|  reset();
   #|  state('ready','尚未核验新目录','未选取文件或目录为空。请选择包含成品的文件夹。');
-  #|});
+  #|}
+  #|renewPicker();
   #|reset();
   #|if(!('webkitdirectory' in input)||!globalThis.crypto?.subtle||!File.prototype.arrayBuffer){
   #|  input.disabled=true;

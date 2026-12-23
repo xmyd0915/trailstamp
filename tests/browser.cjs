@@ -208,8 +208,10 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
     const receipt=JSON.parse(fs.readFileSync(path.join(root,'receipt-test.json'),'utf8'));
     await open(receipt.page);
     const choose = async (name,state) => {
+      await page.locator('#folder').evaluate(el=>el.dataset.used='yes');
       await page.locator('#folder').setInputFiles(path.join(root,name));
       await page.waitForFunction(expected=>document.body.dataset.state===expected,state,{timeout:10000});
+      assert.equal(await page.locator('#folder').getAttribute('data-used'),null);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     };
     assert.equal(await page.locator('body').getAttribute('data-state'),'ready');
@@ -218,12 +220,12 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
     assert.equal(await page.locator('[data-result="verified"]').count(),3);
     // Some engines dispatch cancel instead of change for an empty directory.
     const picker=page.locator('#folder');
-    await picker.evaluate(el=>el.addEventListener('cancel',()=>el.dataset.cancelled='yes',{once:true}));
+    await picker.evaluate(el=>el.addEventListener('cancel',()=>window.selectionCancelled=true,{once:true}));
     try {
       await picker.setInputFiles(path.join(root,'empty-folder'),{timeout:4500});
     } catch (error) {
       // Playwright waits for input, which never fires after native cancellation.
-      if(error.name!=='TimeoutError'||await picker.getAttribute('data-cancelled')!=='yes')throw error;
+      if(error.name!=='TimeoutError'||!(await page.evaluate(()=>window.selectionCancelled)))throw error;
     }
     await page.waitForFunction(()=>['issues','ready'].includes(document.body.dataset.state),null,{timeout:2500});
     assert.equal(await page.locator('[data-result="verified"]').count(),0);
