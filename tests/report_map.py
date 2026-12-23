@@ -1,6 +1,7 @@
 """Check offline position overviews against actual CLI and GeoJSON output."""
 import json
 import shutil
+import unicodedata
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -98,13 +99,29 @@ def check_map(folder, work, run):
     received = moved / "成品照片"
     (root / "empty-folder").mkdir()
     edited = root / "incomplete"
-    shutil.copytree(received, edited)
-    (edited / names[0]).unlink()
-    altered = edited / names[1]
+
+    def copy_decomposed(source, destination):
+        # Model a copy tool that rewrites accents even on an NFC-preserving disk.
+        target = Path(destination)
+        return shutil.copyfile(source, target.with_name(unicodedata.normalize("NFD", target.name)))
+
+    shutil.copytree(received, edited, copy_function=copy_decomposed)
+    assert [r["status"] for r in run("--check-manifest", edited / "list.json")] == ["verified"] * 3
+    # Use the enumerated spelling to modify a file. NFC is an identifier,
+    # not necessarily an openable path on an exFAT volume.
+    copies = {unicodedata.normalize("NFC", p.relative_to(edited).as_posix()): p
+              for p in edited.rglob("*") if p.suffix.lower() in (".jpg", ".jpeg")}
+    canonical = [unicodedata.normalize("NFC", name) for name in names]
+    assert set(copies) == set(canonical)
+    copies[canonical[0]].unlink()
+    altered = copies[canonical[1]]
     raw = altered.read_bytes()
     altered.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
     (edited / "extra & 'photo'.XMP").write_bytes(b"unrelated")
     comparison = run("--check-manifest", edited / "list.json", code=2)
+    assert [(r["path"], r["status"]) for r in comparison] == [
+        (canonical[0], "missing"), (canonical[1], "changed"), (canonical[2], "verified"),
+        ("extra & 'photo'.XMP", "extra")], comparison
     run("--track", moved / track.name, "--offset", "-08:00",
         "--photos", moved / "原照片", "--out", root / "xmp", "--receipt", root / "sidecars.html")
     (root / "receipt-test.json").write_text(json.dumps({
