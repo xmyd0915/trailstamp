@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "algorithm": "sha256",
+  "files": [
+    {
+      "path": "Camera/FurnaceCreekInn.jpg",
+      "bytes": 39169,
+      "sha256": "ed5c47e1488bdf34bae0075af6552ae7dd089bdc5ec78947ddffd39d40be47b7"
+    },
+    {
+      "path": "Camera/FurnaceCreekInn2.jpg",
+      "bytes": 49996,
+      "sha256": "52036c7ec2e735137005eb832a65a485851fe1e1542024aa0ac7dd4919ae6496"
+    },
+    {
+      "path": "Camera/FurnaceCreekInn3.jpg",
+      "bytes": 44407,
+      "sha256": "81283feada799d2e5c629e9a780b7dc52933b0b3d1b39e793d346e3759edd53d"
+    }
+  ]
+}

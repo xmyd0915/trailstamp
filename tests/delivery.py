@@ -115,8 +115,13 @@ def check_delivery(folder, work, run):
     assert (demo / "verified.html").is_file()
     assert (demo / "tagged/check.html").is_file()
     manifest = demo / "tagged/manifest.json"
+    # Compare against a separate Windows delivery, not only the inventory
+    # produced by this host. Moving the reference must not change the paths.
+    reference = Path(__file__).resolve().parents[1] / "examples/handoff/manifest.json"
+    assert json.loads(manifest.read_bytes()) == json.loads(reference.read_bytes())
     intact = run("--check-manifest", manifest)
     assert [row["status"] for row in intact] == ["verified"] * 3
+    assert run("--check-manifest", reference, "--folder", demo / "tagged") == intact
     changes = run("--check-manifest", manifest, "--folder", demo / "incomplete", code=2)
     assert [row["status"] for row in changes] == ["verified", "changed", "missing", "extra"]
     assert all(row["delivery"] == "verified" for row in run("--project", demo / "trip.json", "--verify"))

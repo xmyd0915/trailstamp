@@ -22,6 +22,16 @@ python tests/delivery.py --demo recovery
 
 点击“待处理”只显示三处差异。展开一行可查字节数和 SHA-256，使用“选中差异清单以便复制”后可将相对文件名和状态复制给交付方。重新选择完整目录可复核补交结果。
 
+### 用另一台电脑的清单复核
+
+仓库附有在 Windows 上生成的[三张实拍成品清单](../examples/handoff/manifest.json)。它与本机生成的清单分开存放。在源码目录运行下列命令，核对本机重建的三个成品是否与参照逐字节相符。
+
+```sh
+moon run cmd/main --target js -- --check-manifest examples/handoff/manifest.json --folder recovery/tagged
+```
+
+三行都应显示 `verified`。把最后一个目录换成 `recovery/incomplete`，对照上表检查差异。清单只对应此次演示的固定输入和校时参数。
+
 ## 交付方生成清单
 
 把成品放在单独的目录里。例如 `trip.json` 中的 `out` 为 `tagged`，配置文件与当前工作目录相同。已有成品可以用原片、轨迹及原设置先验一遍。
