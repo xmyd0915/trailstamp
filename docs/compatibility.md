@@ -126,10 +126,10 @@ Fiona 1.10.1 / GDAL 3.9.1 已读回三张实拍照片的预览和正式图层，
 | 运行环境 | 完整流程检查 | 离线报告引擎 |
 | --- | --- | --- |
 | Windows Server 2025，x64 | MoonBit 检查、JS/Wasm/Wasm GC 测试、照片目录与路径别名、JPEG/XMP、Pillow/GDAL、源码包消费者 | Chromium 151、Firefox 153、WebKit 26.5 |
-| macOS，Apple Silicon | 同上，另建普通 APFS、大小写敏感 APFS、exFAT 三个独立测试卷运行完整照片流程 | Chromium 151、Firefox 153、WebKit 26.5 |
+| macOS 15，Intel | 在 Node.js 24 上运行 Linux 构建的单文件程序，完整测试照片、路径、Pillow/GDAL 和三个独立测试卷（普通 APFS、大小写敏感 APFS、exFAT） | Chromium 151、Firefox 153、WebKit 26.5 |
 | Ubuntu 26.04，x64 | 同上；另用 ExifTool 独立重算位置并读回成品 | Chromium 151、Firefox 153、WebKit 26.5 |
 
-推送和拉取请求使用 macOS 15。手动运行 [CI](../.github/workflows/ci.yml) 时也可选择 macOS 26，两套环境执行相同的浏览器和磁盘测试。每个平台都将本机重建的三张 JPEG 与[独立的 Windows 交付清单](../examples/handoff/manifest.json)逐项比对。
+每个平台都将本机重建的三张 JPEG 与[独立的 Windows 交付清单](../examples/handoff/manifest.json)逐项比对。默认 [CI](../.github/workflows/ci.yml) 在 Linux 构建并检查携带许可的单文件程序。Intel Mac 先独立核对构建文件的 SHA-256，再执行整套命令行、浏览器和磁盘测试。手动运行时可另选 Apple Silicon 的 macOS 15 或 26，直接从源码编译，并增加 MoonBit 多目标测试和独立软件包消费者测试。
 
 浏览器版本由 Playwright 1.62.1 固定。WebKit 使用其测试运行程序，窄屏由桌面浏览器调整窗口，未作为 iPhone、Android 或原版 Safari 的设备实测。命令行运行在桌面系统。定位库的独立消费者覆盖 JS 和 Wasm GC，纯定位测试同时覆盖 Wasm。
 
