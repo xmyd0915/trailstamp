@@ -29,8 +29,12 @@ def check_manifest(folder, work, run):
         out = root / fmt
         manifest = out / "delivery.json"
         args = [*common, "--format", fmt, "--out", out]
-        rows = run(*args, "--manifest", manifest)
+        receipt = out / "check.html"
+        rows = run(*args, "--manifest", manifest, "--receipt", receipt)
         assert len(rows) == 3 and all(r["status"] == "located" for r in rows)
+        page = receipt.read_text(encoding="utf-8")
+        assert "private-card" not in page and "FurnaceCreekInn" not in page and str(root) not in page
+        assert "选择成品目录" in page and "webkitdirectory" in page
         text = manifest.read_text(encoding="utf-8")
         assert "private-card" not in text and "FurnaceCreekInn" not in text and str(root) not in text
         expected = []
@@ -99,6 +103,10 @@ def check_manifest(folder, work, run):
     out = root / "preflight"
     args = [*common, "--out", out]
     for flags in (("--dry-run", "--manifest", out / "a.json"),
+                  ("--dry-run", "--receipt", out / "check.html"),
+                  ("--receipt", out / "a.html", "--report", out / "a.html"),
+                  ("--receipt", out / "a.html", "--receipt", out / "b.html"),
+                  ("--receipt", out / "a.html", "--manifest", out / "a.html/files.json"),
                   ("--manifest", out / "a.json", "--report", out / "a.json"),
                   ("--manifest", out / "a.json", "--geojson", out / "a.json"),
                   ("--manifest", out / "a.json", "--manifest", out / "b.json"),
@@ -110,17 +118,18 @@ def check_manifest(folder, work, run):
     trip = root / "project"
     config = write_project(trip, make_project(folder, trip))
     manifest = trip / "tagged/check.json"
-    options = ["--project", config, "--manifest", manifest]
+    receipt = trip / "tagged/check.html"
+    options = ["--project", config, "--manifest", manifest, "--receipt", receipt]
     partial = run(*options, code=2)
-    assert len(partial) == 7 and not manifest.exists()
+    assert len(partial) == 7 and not manifest.exists() and not receipt.exists()
     (trip / "photos/B/broken.jpg").unlink()
     extra = trip / "tagged/unlisted.jpeg"
     extra.write_bytes(b"unexpected")
     run(*options, "--resume", code=2)
-    assert not manifest.exists()
+    assert not manifest.exists() and not receipt.exists()
     extra.unlink()
     run(*options, "--resume")
-    assert len(run("--check-manifest", manifest)) == 6
+    assert len(run("--check-manifest", manifest)) == 6 and receipt.exists()
     archive = root / "new place"
     manifest.parent.rename(archive)
     before = signature(archive)

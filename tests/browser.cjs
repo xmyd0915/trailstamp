@@ -205,7 +205,44 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
       assert.equal(actual.dev,expected.dev);assert.equal(actual.ino,expected.ino);
     }
     }
+    const receipt=JSON.parse(fs.readFileSync(path.join(root,'receipt-test.json'),'utf8'));
+    await open(receipt.page);
+    const choose = async (name,state) => {
+      await page.locator('#folder').setInputFiles(path.join(root,name));
+      await page.waitForFunction(expected=>document.body.dataset.state===expected,state,{timeout:10000});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    };
+    assert.equal(await page.locator('body').getAttribute('data-state'),'ready');
+    assert.equal(await page.locator('li[data-name]').count(),3);
+    await choose(receipt.folder,'pass');
+    assert.equal(await page.locator('[data-result="verified"]').count(),3);
+    await choose('incomplete','issues');
+    const actual=await page.locator('li[data-name]').evaluateAll(items=>items.map(item=>({
+      path:item.dataset.name,status:item.dataset.result
+    })));
+    assert.deepEqual(actual,receipt.expected);
+    await page.locator('#show-differences').click({timeout:2500});
+    const note=await page.locator('#differences').inputValue();
+    assert.equal(note.split('\n').length,3);
+    assert.ok(note.includes('缺失') && note.includes('内容不符') && note.includes("extra & 'photo'.XMP"));
+    assert.ok(!note.includes(root) && !note.includes('海边.jpeg'));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.locator('#problems').click();
+    assert.equal(await page.locator('li[data-name]:visible').count(),3);
+    await page.locator('#find').fill("extra & 'photo'");
+    assert.equal(await page.locator('li[data-name]:visible').count(),1);
+    await page.locator('#find').fill('');
+    await page.locator('li[data-result="changed"] summary').click();
+    assert.match(await page.locator('li[data-result="changed"] code').first().innerText(),/^[0-9a-f]{64}$/);
+    await choose(receipt.folder,'pass');
+    assert.equal(await page.locator('li[data-name]:visible').count(),3);
+    assert.equal(await page.locator('#differences').inputValue(),'');
+    assert.equal(await page.locator('#show-differences').isVisible(),false);
+    await open('sidecars.html');
+    await choose('xmp','pass');
+    assert.equal(await page.locator('[data-result="verified"]').count(),3);
     assert.deepEqual(failures, []); assert.deepEqual(network, []);
+    console.log(engine+': offline receipt and CLI agree on missing, changed and extra media. JPEG and XMP selections verified.');
     console.log(engine+' '+browser.version()+': selection, filters, zoom, keyboard, dragging, mobile, empty reports and relocated Unicode photo links passed; zero HTTP requests.');
   } finally {await browser.close();}
 })().catch(error => {console.error(error);process.exitCode=1;});

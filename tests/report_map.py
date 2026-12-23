@@ -85,6 +85,7 @@ def check_map(folder, work, run):
     report = staging / "浏览" / "索引 #%.html"
     delivered = run("--track", track, "--offset", "-08:00", "--photos", staging / "原照片",
                     "--out", staging / "成品照片", "--format", "jpeg", "--report", report,
+                    "--receipt", staging / "check.html", "--manifest", staging / "成品照片/list.json",
                     "--geojson", staging / "浏览" / "位置 #%.geojson")
     assert len(delivered) == 3 and all(row["status"] == "located" for row in delivered)
     sibling_report = staging / "K" / "index.html"
@@ -94,6 +95,21 @@ def check_map(folder, work, run):
     moved = root / "已移动 & cafe\u0301 #%"
     assert staging.resolve().parent == root.resolve() and moved.resolve().parent == root.resolve()
     staging.rename(moved)
+    received = moved / "成品照片"
+    edited = root / "incomplete"
+    shutil.copytree(received, edited)
+    (edited / names[0]).unlink()
+    altered = edited / names[1]
+    raw = altered.read_bytes()
+    altered.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+    (edited / "extra & 'photo'.XMP").write_bytes(b"unrelated")
+    comparison = run("--check-manifest", edited / "list.json", code=2)
+    run("--track", moved / track.name, "--offset", "-08:00",
+        "--photos", moved / "原照片", "--out", root / "xmp", "--receipt", root / "sidecars.html")
+    (root / "receipt-test.json").write_text(json.dumps({
+        "page": (moved / "check.html").relative_to(root).as_posix(),
+        "folder": received.relative_to(root).as_posix(), "expected": comparison,
+    }, ensure_ascii=False), encoding="utf-8")
     portable = {"report": (moved / report.relative_to(staging)).relative_to(root).as_posix(),
                 "photos": [(moved / Path(row["jpeg"]).relative_to(staging)).relative_to(root).as_posix()
                            for row in delivered]}

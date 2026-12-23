@@ -12,6 +12,7 @@ let usage =
   #|  --resume            reuse byte-identical outputs and create missing ones only
   #|  --verify            check outputs against the current inputs without writing photos
   #|  --manifest FILE.json    create a portable inventory for a complete delivery
+  #|  --receipt FILE.html     save a standalone offline folder checker for the recipient
   #|  trailstamp --check-manifest FILE.json [--folder DIR]    verify a received folder offline
   #|  --geojson FILE      export located or previewed photo positions for GIS tools
   #|Use a separate output folder for JPEG copies. Each photo produces one JSON status line.
@@ -204,6 +205,7 @@ fn run(args : Array[String]) -> Unit raise {
   let mut report = ""
   let mut geojson = ""
   let mut manifest = ""
+  let mut receipt = ""
   let anchors = []
   let mut out = ""
   let mut offset = ""
@@ -244,7 +246,8 @@ fn run(args : Array[String]) -> Unit raise {
       if arg != "--project" &&
         arg != "--report" &&
         arg != "--geojson" &&
-        arg != "--manifest" {
+        arg != "--manifest" &&
+        arg != "--receipt" {
         direct = true
       }
       match arg {
@@ -262,6 +265,12 @@ fn run(args : Array[String]) -> Unit raise {
             fail("supply one --manifest FILE.json")
           }
           manifest = val
+        }
+        "--receipt" => {
+          guard receipt.is_empty() && val.has_suffix(".html") else {
+            fail("supply one --receipt FILE.html")
+          }
+          receipt = val
         }
         "--geojson" => geojson = val
         "--photos" => {
@@ -299,7 +308,7 @@ fn run(args : Array[String]) -> Unit raise {
     }
   }
   let preview = mode == Preview
-  let handoff = !manifest.is_empty()
+  let handoff = !manifest.is_empty() || !receipt.is_empty()
   guard !(handoff && preview) else {
     fail("a handoff needs actual files, not --dry-run")
   }
@@ -307,7 +316,7 @@ fn run(args : Array[String]) -> Unit raise {
   if !project.is_empty() {
     guard !direct else {
       fail(
-        "--project accepts --dry-run, --resume or --verify, plus --report, --geojson and --manifest",
+        "--project accepts --dry-run, --resume or --verify, plus --report, --geojson, --manifest and --receipt",
       )
     }
     let trip = read_project(project, read_only~) catch {
@@ -352,7 +361,12 @@ fn run(args : Array[String]) -> Unit raise {
   }
   let inventory : Array[ManifestFile] = []
   if handoff {
-    documents.push(manifest)
+    if !manifest.is_empty() {
+      documents.push(manifest)
+    }
+    if !receipt.is_empty() {
+      documents.push(receipt)
+    }
     let seen : Map[String, Bool] = Map([])
     for input in photos {
       let name = manifest_name(input.relative) +
@@ -529,13 +543,17 @@ fn run(args : Array[String]) -> Unit raise {
           stderr(status + ": " + path)
         }
       }) {
-      let error = save_output(
-        manifest,
-        @utf8.encode(manifest_json(inventory).stringify()),
-      )
-      guard error.is_empty() else { fail("saving manifest failed: " + error) }
+      let payload = manifest_json(inventory).stringify()
+      if !manifest.is_empty() {
+        let error = save_output(manifest, @utf8.encode(payload))
+        guard error.is_empty() else { fail("saving manifest failed: " + error) }
+      }
+      if !receipt.is_empty() {
+        let error = save_output(receipt, @utf8.encode(render_receipt(payload)))
+        guard error.is_empty() else { fail("saving receipt failed: " + error) }
+      }
     } else {
-      stderr("handoff incomplete: no manifest written")
+      stderr("handoff incomplete: no manifest or receipt written")
       exit_status(2)
     }
   }
