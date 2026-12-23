@@ -1,4 +1,5 @@
 """Check camera-time and output identity on the actual host filesystem."""
+import multiprocessing
 import os
 import plistlib
 import re
@@ -102,7 +103,7 @@ def attached_images():
 
 
 def detach_image(image, inspect_images, detach, sleep):
-    for delay in (0, 1, 2, 4, 8):
+    for delay in (0, 1, 2, 4, 8, 12, 15, 18):
         if delay:
             sleep(delay)
         current = [entry for entry in inspect_images()
@@ -133,21 +134,49 @@ def check_volume_retry():
 
     def detach(device):
         attempts.append(device)
-        return subprocess.CompletedProcess([], 16 if len(attempts) == 1 else 0)
+        return subprocess.CompletedProcess([], 16 if len(attempts) <= 5 else 0)
 
-    detach_image(image, lambda: entries, detach, lambda _: None)
-    assert attempts == ["/dev/disk14", "/dev/disk14"]
+    delays = []
+    detach_image(image, lambda: entries, detach, delays.append)
+    assert attempts == ["/dev/disk14"] * 6
+    assert 15 < sum(delays) <= 60
     attempts.clear()
     snapshots = iter([entries, [{"image-path": str(image.parent / "other.sparseimage"),
                                 "system-entities": [{"dev-entry": "/dev/disk14"}]}]])
     detach_image(image, lambda: next(snapshots), detach, lambda _: None)
     assert attempts == ["/dev/disk14"]
+    attempts.clear()
+
+    def busy(device):
+        attempts.append(device)
+        return subprocess.CompletedProcess(["hdiutil", "detach", device], 16)
+
+    delays.clear()
+    try:
+        detach_image(image, lambda: entries, busy, delays.append)
+    except subprocess.CalledProcessError as error:
+        assert error.returncode == 16
+    else:
+        raise AssertionError("A persistently busy volume must fail the test")
+    assert 6 <= len(attempts) <= 10 and sum(delays) <= 60
+
+
+def verify_in_worker(samples, work):
+    # Exit the process using the mounted filesystem before trying to detach it.
+    # This also releases handles retained by native image and GIS libraries.
+    from reference import verify
+    worker = multiprocessing.get_context("spawn").Process(
+        target=verify, args=(samples, work), kwargs={"pixels": True, "gis": True})
+    worker.start()
+    worker.join()
+    if worker.exitcode != 0:
+        raise RuntimeError(f"Photo verification on {work} exited with {worker.exitcode}")
 
 
 def verify_mac_volumes():
     if sys.platform != "darwin":
         raise SystemExit("macOS volume verification requires macOS")
-    from reference import download_samples, verify
+    from reference import download_samples
     check_volume_retry()
     # All images and mount points belong to this one scratch directory.
     scratch = Path(tempfile.mkdtemp(prefix="trailstamp-volumes-")).resolve()
@@ -171,7 +200,7 @@ def verify_mac_volumes():
             subprocess.run(["diskutil", "info", str(mount)], check=True)
             print("Verifying full photo delivery on " + filesystem, flush=True)
             work = Path(tempfile.mkdtemp(prefix="photos-", dir=mount))
-            verify(samples, work, pixels=True, gis=True)
+            verify_in_worker(samples, work)
         finally:
             if attached:
                 # If detach fails, keep the image and mount intact for diagnosis.
