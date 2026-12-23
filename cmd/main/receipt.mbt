@@ -86,7 +86,7 @@ let receipt_head =
   #|<nav aria-label="文件筛选"><div class="stats"><button id="all" aria-pressed="true">全部<span></span></button><button id="passed" aria-pressed="false">相符<span></span></button><button id="problems" aria-pressed="false">待处理<span></span></button></div>
   #|<input type="search" id="find" placeholder="搜索文件名或子目录" aria-label="搜索文件名或子目录"></nav>
   #|<ul id="list"></ul><p id="empty" hidden>没有符合筛选条件的文件。</p>
-  #|<footer>按相对路径、大小和 SHA-256 比对浏览器提供的 JPEG 与 XMP。展开条目可查看摘要。文件经过编辑也会显示内容不符，请向交付方核对版本。</footer>
+  #|<footer>按相对路径、大小和 SHA-256 比对浏览器提供的 JPEG 与 XMP。展开条目可查看摘要。浏览器无法识别硬链接和目录联接，含链接的目录请用命令行核验。</footer>
   #|<noscript>启用 JavaScript 后可离线核对文件。</noscript></main>
 
 ///|
@@ -227,6 +227,11 @@ let receipt_script =
   #|});
   #|for(const b of document.querySelectorAll('nav button')) b.addEventListener('click',()=>select(b.id));
   #|input.addEventListener('change',()=>verify([...input.files]));
+  #|input.addEventListener('cancel',()=>{
+  #|  if(input.disabled)return;
+  #|  reset();
+  #|  state('ready','尚未核验新目录','未选取文件或目录为空。请选择包含成品的文件夹。');
+  #|});
   #|reset();
   #|if(!('webkitdirectory' in input)||!globalThis.crypto?.subtle||!File.prototype.arrayBuffer){
   #|  input.disabled=true;

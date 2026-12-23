@@ -96,6 +96,7 @@ def check_map(folder, work, run):
     assert staging.resolve().parent == root.resolve() and moved.resolve().parent == root.resolve()
     staging.rename(moved)
     received = moved / "成品照片"
+    (root / "empty-folder").mkdir()
     edited = root / "incomplete"
     shutil.copytree(received, edited)
     (edited / names[0]).unlink()

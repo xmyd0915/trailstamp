@@ -216,6 +216,18 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
     assert.equal(await page.locator('li[data-name]').count(),3);
     await choose(receipt.folder,'pass');
     assert.equal(await page.locator('[data-result="verified"]').count(),3);
+    // Some engines dispatch cancel instead of change for an empty directory.
+    const picker=page.locator('#folder');
+    await picker.evaluate(el=>el.addEventListener('cancel',()=>el.dataset.cancelled='yes',{once:true}));
+    try {
+      await picker.setInputFiles(path.join(root,'empty-folder'),{timeout:4500});
+    } catch (error) {
+      // Playwright waits for input, which never fires after native cancellation.
+      if(error.name!=='TimeoutError'||await picker.getAttribute('data-cancelled')!=='yes')throw error;
+    }
+    await page.waitForFunction(()=>['issues','ready'].includes(document.body.dataset.state),null,{timeout:2500});
+    assert.equal(await page.locator('[data-result="verified"]').count(),0);
+    assert.equal(await page.locator('[data-result="missing"],[data-result="pending"]').count(),3);
     await choose('incomplete','issues');
     const actual=await page.locator('li[data-name]').evaluateAll(items=>items.map(item=>({
       path:item.dataset.name,status:item.dataset.result
@@ -234,6 +246,10 @@ assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'unknown browser e
     await page.locator('#find').fill('');
     await page.locator('li[data-result="changed"] summary').click();
     assert.match(await page.locator('li[data-result="changed"] code').first().innerText(),/^[0-9a-f]{64}$/);
+    await page.locator('#folder').dispatchEvent('cancel');
+    assert.equal(await page.locator('body').getAttribute('data-state'),'ready');
+    assert.equal(await page.locator('#differences').inputValue(),'');
+    assert.equal(await page.locator('[data-result="pending"]').count(),3);
     await choose(receipt.folder,'pass');
     assert.equal(await page.locator('li[data-name]:visible').count(),3);
     assert.equal(await page.locator('#differences').inputValue(),'');
