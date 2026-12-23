@@ -10,6 +10,7 @@ import tempfile
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 from batch import check_batch
+from cli_target import command
 from preview import check_preview
 from geojson import check_geojson
 from output_paths import check_output_paths
@@ -61,7 +62,7 @@ def download_samples(folder):
 
 
 def run(*args, code=0):
-    proc = subprocess.run(["moon", "run", "cmd/main", "--target", "js", "--", *map(str, args)],
+    proc = subprocess.run([*command(), *map(str, args)],
                           cwd=ROOT, text=True, encoding="utf-8", capture_output=True)
     if proc.returncode != code:
         raise AssertionError((proc.returncode, proc.stdout, proc.stderr))

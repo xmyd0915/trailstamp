@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from cli_target import release_cli
 
 
 def link_directory(link, target):
@@ -78,10 +79,8 @@ def check_project_paths(folder, work, run):
             {"name": "B", "photos": "Card-B", "offset": "-08:00"}]}
         config = root / "trip.json"
         config.write_text(json.dumps(data), encoding="utf-8")
-        repo = Path(__file__).resolve().parents[1]
-        subprocess.run(["moon", "build", "--target", "js", "--release"], cwd=repo, check=True, capture_output=True)
         command = ["node", "--permission", "--allow-fs-read=*", "--allow-fs-write=" + str(root / "delivery"),
-                   str(repo / "_build/js/release/build/cmd/main/main.js"), "--project", str(config)]
+                   str(release_cli()), "--project", str(config)]
         try:
             for mode in (["--dry-run"], []):
                 proc = subprocess.run([*command, *mode], capture_output=True, text=True, encoding="utf-8")

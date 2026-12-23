@@ -11,6 +11,7 @@ import unicodedata
 
 from project import make_project, write_project
 from project_paths import link_directory
+from cli_target import release_cli
 
 
 def signature(root):
@@ -192,9 +193,7 @@ def check_manifest(folder, work, run):
     archive = root / "new place"
     manifest.parent.rename(archive)
     before = signature(archive)
-    repo = Path(__file__).resolve().parents[1]
-    subprocess.run(["moon", "build", "--target", "js", "--release"], cwd=repo, check=True, capture_output=True)
-    cli = repo / "_build/js/release/build/cmd/main/main.js"
+    cli = release_cli()
     proc = subprocess.run(["node", "--permission", "--allow-fs-read=" + str(cli),
                            "--allow-fs-read=" + str(archive), str(cli), "--check-manifest", str(archive / "check.json")],
                           cwd=archive, text=True, encoding="utf-8", capture_output=True)

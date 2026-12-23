@@ -46,7 +46,8 @@ def verify():
         assert "--resume" in cli.stdout and "--verify" in cli.stdout
         assert "--manifest" in cli.stdout and "--check-manifest" in cli.stdout and "--receipt" in cli.stdout
         for handoff in ("tests/manifest.py", "cmd/main/manifest.mbt", "cmd/main/receipt.mbt",
-                        "docs/handoff.md", "examples/handoff/manifest.json"):
+                        "docs/handoff.md", "examples/handoff/manifest.json", "tools/portable.py",
+                        "tests/portable.py", "tests/cli_target.py"):
             assert (library / handoff).is_file(), handoff
         assert (library / "tests/delivery.py").is_file()
         assert (library / f"docs/release-notes-{version}.md").is_file()

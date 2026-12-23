@@ -39,6 +39,17 @@ moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --photos photo
 
 预览中的成功记录标为 `planned`，输出位置写在 `planned_jpeg` 或 `planned_sidecar` 中；页面显示“可定位”和计划路径。确认后去掉 `--dry-run`，并给报告换一个新文件名，再运行一次写出成品。重复的目标路径、已有输出和无法定位的照片都会列出原因。
 
+## 在另一台电脑离线运行
+
+在装有 MoonBit、Node.js 24 和 Python 3 的开发机上执行一次 `moon update` 和 `python tools/portable.py`。将生成的 `_build/portable/trailstamp.cjs` 复制到装有 Node.js 24 的电脑。下面两条命令均可离线运行。
+
+```sh
+node trailstamp.cjs --help
+node trailstamp.cjs --check-manifest tagged/manifest.json
+```
+
+定位、续交和多相机处理也可直接使用该文件。将本文命令开头的 `moon run cmd/main --target js --` 替换为 `node trailstamp.cjs`，其余参数不变。只需要检查收件的用户也可以直接打开 [HTML 核验页](docs/handoff.md)。[文件内的许可与声明](docs/distribution.md)
+
 ## 交片中断后接着做
 
 照片拷到一半中断，先用原来的照片、轨迹和校时设置核验，再补齐缺失文件。下面的命令沿用上面的整卡示例。每份报告都用新文件名。

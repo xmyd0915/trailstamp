@@ -7,6 +7,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+from cli_target import release_cli
 
 
 def make_project(folder, root):
@@ -200,9 +201,7 @@ def check_project(folder, work, run, expected, jpeg_parts, exiftool=None, pixels
     single = copy.deepcopy(data)
     single["out"] = "reopened"
     write_project(root, single)
-    from reference import ROOT
-    subprocess.run(["moon", "build", "--target", "js", "--release"], cwd=ROOT, check=True, capture_output=True)
-    entrypoint = ROOT / "_build/js/release/build/cmd/main/main.js"
+    entrypoint = release_cli()
     def elsewhere(path, cwd):
         proc = subprocess.run(["node", str(entrypoint), "--project", str(path), "--dry-run"],
                               cwd=cwd, capture_output=True, text=True, encoding="utf-8")

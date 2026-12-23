@@ -10,6 +10,7 @@ import tempfile
 
 from project import make_project, write_project
 from project_paths import link_directory
+from cli_target import release_cli
 
 
 def fingerprint(path):
@@ -260,9 +261,7 @@ def check_delivery(folder, work, run):
     assert snapshot(root / "photos") == before
 
     # Give the built CLI read access only, including for Unicode name comparisons.
-    repo = Path(__file__).resolve().parents[1]
-    subprocess.run(["moon", "build", "--target", "js", "--release"], cwd=repo, check=True, capture_output=True)
-    cli = repo / "_build/js/release/build/cmd/main/main.js"
+    cli = release_cli()
     check_mode_arguments(cli, config, root)
     command = ["node", "--permission", "--allow-fs-read=*", str(cli), *map(str, project), "--verify"]
     proc = subprocess.run(command, text=True, encoding="utf-8", capture_output=True)
