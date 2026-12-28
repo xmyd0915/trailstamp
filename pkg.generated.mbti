@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "xmyd0915/trailstamp"
 
 // Values
@@ -21,9 +21,7 @@ pub(all) struct FixWindow {
   to_ms : Int64
 }
 
-pub struct TrackLog {
-  // private fields
-}
+type TrackLog
 pub fn TrackLog::locate(Self, Int64, max_gap_ms~ : Int64) -> Fix raise
 pub fn TrackLog::locate_with_sources(Self, Int64, max_gap_ms~ : Int64) -> TrackMatch raise
 pub fn TrackLog::new(Array[Array[Fix]]) -> Self raise

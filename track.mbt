@@ -9,8 +9,9 @@ pub(all) struct Fix {
 }
 
 ///|
-pub struct TrackLog {
-  priv segments : Array[(Int32, Array[Fix])]
+/// A checked set of independent GPS segments. Use TrackLog::new to build it.
+struct TrackLog {
+  segments : Array[(Int32, Array[Fix])]
 }
 
 ///|
