@@ -2,3 +2,15 @@ _build/
 target/
 .mooncakes/
 __pycache__/
+
+# Output folders used by the README examples
+/recovery/
+/demo/
+/located/
+/tagged/
+
+# Camera originals, tracks and generated sidecars
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+*.[gG][pP][xX]
+*.[xX][mM][pP]
