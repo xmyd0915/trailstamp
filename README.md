@@ -217,11 +217,11 @@ Furnace Creek 的三张照片可以由两份不同版本的 GPX 连续定位。�
 
 ## 在自己的 MoonBit 程序中定位
 
-在自己的项目目录安装定位库，再在所用的 `moon.pkg` 中导入 `"xmyd0915/trailstamp" @trail`。[MoonCakes API 文档](https://mooncakes.io/docs/xmyd0915/trailstamp@0.8.0)
+在自己的项目目录安装定位库，再在所用的 `moon.pkg` 中导入 `"xmyd0915/trailstamp" @trail`。[MoonCakes API 文档](https://mooncakes.io/docs/xmyd0915/trailstamp@0.8.1)
 
 ```sh
 moon update
-moon add xmyd0915/trailstamp@0.8.0
+moon add xmyd0915/trailstamp@0.8.1
 ```
 
 照片索引、旅行日志等程序可以把每个连续的轨迹段作为一组 `Fix` 传给 `TrackLog::new`，再把 UTC 毫秒时间传给 `locate_with_sources`。返回结果包含位置、原始轨迹段在数组中的索引和采样区间。随包示例使用 Furnace Creek 的两个实际 GPS 点，计算中间那张照片的位置。[完整示例](examples/library/main.mbt)
@@ -250,6 +250,17 @@ python tests/reference.py --pixels --exiftool exiftool
 ```sh
 exiftool -n -GPSLatitude -GPSLongitude -GPSAltitude -GPSDateTime located/IMG_001.jpg.xmp
 ```
+
+### 把实拍样本留在本机
+
+第一次联网运行时，可把经过摘要核对的轨迹和照片保存在一个新目录。后续的演示可重复使用该目录。工具链和依赖安装完毕后，第二条命令可以断网运行。
+
+```sh
+python tests/reference.py --save-samples _build/field-samples
+python tests/delivery.py --samples _build/field-samples --demo _build/field-demo
+```
+
+每个文件遇到超时或临时服务错误最多尝试 4 次。找不到文件或 SHA-256 不符会停止。使用已有样本时请保留四个文件的原名。
 
 ## 许可与来源
 
