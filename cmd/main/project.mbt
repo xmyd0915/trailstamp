@@ -117,7 +117,7 @@ fn read_project(path : String, read_only~ : Bool) -> TripProject raise {
     }
     let offset = project_text(camera, "offset", label, default=Some(""))
     if !offset.is_empty() {
-      ignore(timestamp("2000-01-01T00:00:00", fallback=offset))
+      ignore(@trail.parse_timestamp("2000-01-01T00:00:00", fallback=offset))
     }
     let anchors = []
     if camera.get("sync") is Some(sync) {
@@ -129,8 +129,8 @@ fn read_project(path : String, read_only~ : Bool) -> TripProject raise {
         let fields = project_object(pair, ["camera", "gps"], where_)
         anchors.push(
           (
-            timestamp(project_text(fields, "camera", where_)),
-            timestamp(project_text(fields, "gps", where_)),
+            @trail.parse_timestamp(project_text(fields, "camera", where_)),
+            @trail.parse_timestamp(project_text(fields, "gps", where_)),
           ),
         )
       }

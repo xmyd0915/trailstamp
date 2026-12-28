@@ -4,6 +4,8 @@ package "xmyd0915/trailstamp"
 // Values
 pub fn correct_clock(Int64, Array[(Int64, Int64)]) -> Int64 raise
 
+pub fn parse_timestamp(String, fallback? : String) -> Int64 raise
+
 // Errors
 
 // Types and methods

@@ -53,7 +53,7 @@ fn read_tracks(
           match pt.time {
             Some(t) =>
               run.push({
-                ms: timestamp(t),
+                ms: @trail.parse_timestamp(t),
                 lat: pt.lat.to_double(),
                 lon: pt.lon.to_double(),
                 ele: pt.ele,
@@ -115,7 +115,7 @@ fn exposure(
   }
   let fraction = exif_text(meta, 0x9291).unwrap_or("").trim().to_owned()
   let offset = exif_text(meta, 0x9011).unwrap_or("").trim().to_owned()
-  let time = timestamp(
+  let time = @trail.parse_timestamp(
     if fraction.is_empty() {
       date
     } else {
@@ -286,7 +286,7 @@ fn run(args : Array[String]) -> Unit raise {
             _ => fail("--format expects xmp or jpeg")
           }
         "--offset" => {
-          ignore(timestamp("2000-01-01T00:00:00", fallback=val))
+          ignore(@trail.parse_timestamp("2000-01-01T00:00:00", fallback=val))
           offset = val
         }
         "--max-gap" => gap = @string.parse_int(val)
@@ -295,7 +295,10 @@ fn run(args : Array[String]) -> Unit raise {
             fail("--sync expects CAMERA=GPS")
           }
           anchors.push(
-            (timestamp(camera.to_owned()), timestamp(gps.to_owned())),
+            (
+              @trail.parse_timestamp(camera.to_owned()),
+              @trail.parse_timestamp(gps.to_owned()),
+            ),
           )
         }
         _ => fail("unknown option " + arg)

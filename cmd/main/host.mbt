@@ -14,33 +14,6 @@ fn load(path : String) -> Bytes raise {
 }
 
 ///|
-extern "js" fn parse_date(text : String, fallback : String) -> Double =
-  #| (text, fallback) => {
-  #|   const iso = text.replace(/^(\d{4}):(\d\d):(\d\d) /, '$1-$2-$3T');
-  #|   const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.(\d{1,9}))?(Z|[+-]\d\d:\d\d)?$/.exec(iso);
-  #|   if (!m) return NaN;
-  #|   const zone = m[8] || fallback;
-  #|   if (!/^(Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))$/.test(zone)) return NaN;
-  #|   const [year, month, day, hour, minute, second] = m.slice(1,7).map(Number);
-  #|   if (year < 1 || hour > 23 || minute > 59 || second > 59) return NaN;
-  #|   const dt = new Date(0);
-  #|   dt.setUTCFullYear(year, month - 1, day);
-  #|   if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month-1 || dt.getUTCDate() !== day) return NaN;
-  #|   dt.setUTCHours(hour, minute, second, Number(((m[7] || '') + '000').slice(0,3)));
-  #|   const offset = zone === 'Z' ? 0 : (zone[0] === '-' ? -1 : 1) * (Number(zone.slice(1,3))*60 + Number(zone.slice(4)));
-  #|   return dt.getTime() - offset * 60000;
-  #| }
-
-///|
-fn timestamp(text : String, fallback~ : String = "") -> Int64 raise {
-  let ms = parse_date(text, fallback)
-  guard ms.is_finite() else {
-    fail("invalid date or missing UTC offset: " + text)
-  }
-  ms.to_int64()
-}
-
-///|
 extern "js" fn iso_date(ms : Double) -> String =
   #| ms => new Date(ms).toISOString()
 
