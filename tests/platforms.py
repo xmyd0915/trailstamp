@@ -173,15 +173,18 @@ def verify_in_worker(samples, work):
         raise RuntimeError(f"Photo verification on {work} exited with {worker.exitcode}")
 
 
-def verify_mac_volumes():
+def verify_mac_volumes(samples=None):
     if sys.platform != "darwin":
         raise SystemExit("macOS volume verification requires macOS")
     from reference import download_samples
     check_volume_retry()
     # All images and mount points belong to this one scratch directory.
     scratch = Path(tempfile.mkdtemp(prefix="trailstamp-volumes-")).resolve()
-    samples = scratch / "samples"
-    download_samples(samples)
+    if samples is None:
+        samples = scratch / "samples"
+        download_samples(samples)
+    else:
+        samples = samples.resolve()
     for name, filesystem, case_sensitive in (("apfs", "APFS", False),
                                               ("apfs-case", "Case-sensitive APFS", True),
                                               ("exfat", "ExFAT", False)):
@@ -214,4 +217,7 @@ def verify_mac_volumes():
 
 
 if __name__ == "__main__":
-    verify_mac_volumes()
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--samples", type=Path, help="reuse previously downloaded upstream inputs")
+    verify_mac_volumes(parser.parse_args().samples)

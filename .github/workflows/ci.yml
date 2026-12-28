@@ -120,6 +120,7 @@ jobs:
         run: |
           moon test --target all --deny-warn
           moon test --target all --release --deny-warn
+          python tests/test_samples.py
       - name: Install the packaged library and exercise the CLI
         if: matrix.os != 'macos-15-intel'
         run: |
@@ -140,13 +141,17 @@ jobs:
           echo "$EXPECTED  _build/portable/trailstamp.cjs" | shasum -a 256 -c -
           echo "TRAILSTAMP_TEST_CLI=$GITHUB_WORKSPACE/_build/portable/trailstamp.cjs" >> "$GITHUB_ENV"
       - run: python -m pip install Pillow==11.3.0 Fiona==1.10.1
-      - if: runner.os == 'Linux'
+      - name: Install ExifTool
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y libimage-exiftool-perl
-          python tests/reference.py --pixels --gis --exiftool exiftool
-      - if: runner.os != 'Linux'
-        run: python tests/reference.py --pixels --gis
+      - name: Check field photos with ExifTool, Pillow and GDAL
+        if: runner.os == 'Linux'
+        run: python tests/reference.py --pixels --gis --exiftool exiftool --save-samples _build/field-samples
+      - name: Check field photos with Pillow and GDAL
+        if: runner.os != 'Linux'
+        run: python tests/reference.py --pixels --gis --save-samples _build/field-samples
       - name: Check offline report across browser engines
         shell: bash
         env:
@@ -155,7 +160,7 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/trailstamp-browser" --no-save playwright@1.62.1
           node "$RUNNER_TEMP/trailstamp-browser/node_modules/playwright/cli.js" install --with-deps chromium firefox webkit
-          python tests/report_map.py --engines chromium firefox webkit --browser node tests/browser.cjs
+          python tests/report_map.py --samples _build/field-samples --engines chromium firefox webkit --browser node tests/browser.cjs
       - name: Check complete delivery on macOS volume formats
         if: runner.os == 'macOS' && !cancelled()
-        run: python tests/platforms.py
+        run: python tests/platforms.py --samples _build/field-samples

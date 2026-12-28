@@ -7,6 +7,8 @@ from pathlib import Path
 import struct
 import subprocess
 import tempfile
+import time
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 from batch import check_batch
@@ -52,12 +54,31 @@ def read_xmp(path):
     return coordinate(data["GPSLatitude"]), coordinate(data["GPSLongitude"]), altitude, data["GPSTimeStamp"]
 
 
+def fetch_sample(name):
+    request = Request(UPSTREAM + name, headers={"User-Agent": "TrailStamp reference test"})
+    for attempt in range(4):
+        try:
+            with urlopen(request, timeout=30) as reply:
+                return reply.read()
+        except HTTPError as error:
+            error.close()
+            if attempt == 3 or error.code not in (408, 429, 500, 502, 503, 504):
+                raise
+        except URLError as error:
+            if attempt == 3 or not isinstance(error.reason, (TimeoutError, ConnectionError)):
+                raise
+        except (TimeoutError, ConnectionError):
+            if attempt == 3:
+                raise
+        time.sleep(2 ** attempt)
+
+
 def download_samples(folder):
-    folder.mkdir()
+    folder.mkdir(parents=True)
     for name, expected in HASHES.items():
-        with urlopen(Request(UPSTREAM + name, headers={"User-Agent": "TrailStamp reference test"}), timeout=30) as reply:
-            data = reply.read()
-        assert hashlib.sha256(data).hexdigest() == expected, name
+        data = fetch_sample(name)
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise ValueError("Unexpected SHA-256 for " + name)
         (folder / name).write_bytes(data)
 
 
@@ -375,7 +396,9 @@ def verify(folder, work, exiftool=None, pixels=False, gis=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--samples", type=Path, help="use previously downloaded upstream inputs")
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("--samples", type=Path, help="use previously downloaded upstream inputs")
+    inputs.add_argument("--save-samples", type=Path, help="keep verified inputs in a new folder for reuse")
     parser.add_argument("--pixels", action="store_true", help="also compare decoded image pixels with Pillow")
     parser.add_argument("--gis", action="store_true", help="also read GeoJSON using Fiona and GDAL")
     parser.add_argument("--exiftool", nargs="+", metavar="COMMAND",
@@ -386,6 +409,6 @@ if __name__ == "__main__":
         if args.samples:
             folder = args.samples.resolve()
         else:
-            folder = work / "samples"
+            folder = args.save_samples.resolve() if args.save_samples else work / "samples"
             download_samples(folder)
         verify(folder, work, args.exiftool, pixels=args.pixels, gis=args.gis)
