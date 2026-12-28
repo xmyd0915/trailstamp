@@ -17,6 +17,9 @@ on:
 permissions:
   contents: read
 
+env:
+  MOONBIT_VERSION: '1.0.0-rc3+59b6157b9'
+
 jobs:
   portable:
     runs-on: ubuntu-latest
@@ -30,10 +33,12 @@ jobs:
           node-version: 24
       - uses: hustcer/setup-moonbit@9199da0ab63ea0c0bab1dc15f03d76e17ed4f75f
         with:
-          version: '1.0.0-rc1+3c0520448'
-          core-version: '1.0.0-rc1+3c0520448'
+          version: ${{ env.MOONBIT_VERSION }}
+          core-version: ${{ env.MOONBIT_VERSION }}
       - id: build
         run: |
+          moon version --all
+          moonc -v 2>&1 | grep -F "v$MOONBIT_VERSION "
           moon update
           python3 tools/portable.py
           python3 tests/portable.py
@@ -71,12 +76,13 @@ jobs:
           $toolchainRoot = Join-Path $env:RUNNER_TEMP 'moonbit'
           $compilerZip = Join-Path $env:RUNNER_TEMP 'moonbit.zip'
           $coreZip = Join-Path $env:RUNNER_TEMP 'moonbit-core.zip'
-          curl.exe --fail --location --retry 3 --output $compilerZip 'https://cli.moonbitlang.com/binaries/1.0.0-rc1%2B3c0520448/moonbit-windows-x86_64.zip'
+          $version = [Uri]::EscapeDataString($env:MOONBIT_VERSION)
+          curl.exe --fail --location --retry 3 --output $compilerZip "https://cli.moonbitlang.com/binaries/$version/moonbit-windows-x86_64.zip"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          curl.exe --fail --location --retry 3 --output $coreZip 'https://cli.moonbitlang.com/cores/core-1.0.0-rc1%2B3c0520448.zip'
+          curl.exe --fail --location --retry 3 --output $coreZip "https://cli.moonbitlang.com/cores/core-$version.zip"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ((Get-FileHash -LiteralPath $compilerZip -Algorithm SHA256).Hash -ne '6f2d0b32a2327decbcee14b39bd037c831ab055b6faf5bb9d1afe5db28fda0ab') { throw 'Compiler archive checksum mismatch' }
-          if ((Get-FileHash -LiteralPath $coreZip -Algorithm SHA256).Hash -ne '77e1b9c73a9aba7bfa7a5c06687ba7ab2335305c8328e168bdc25d9f6237a08c') { throw 'Core archive checksum mismatch' }
+          if ((Get-FileHash -LiteralPath $compilerZip -Algorithm SHA256).Hash -ne '185e2d51d0e8f64fbd08b78927f5f3ef10c88b7207adcb3771ecd3222edae1b2') { throw 'Compiler archive checksum mismatch' }
+          if ((Get-FileHash -LiteralPath $coreZip -Algorithm SHA256).Hash -ne 'c296c4cc51ad9f683c655687c7675af5aee628d781f499fe08b64330d9dc01ff') { throw 'Core archive checksum mismatch' }
           Expand-Archive -LiteralPath $compilerZip -DestinationPath $toolchainRoot
           Expand-Archive -LiteralPath $coreZip -DestinationPath (Join-Path $toolchainRoot 'lib') -Force
           $env:MOON_HOME = $toolchainRoot
@@ -90,18 +96,33 @@ jobs:
       - uses: hustcer/setup-moonbit@9199da0ab63ea0c0bab1dc15f03d76e17ed4f75f
         if: runner.os != 'Windows' && matrix.os != 'macos-15-intel'
         with:
-          version: '1.0.0-rc1+3c0520448'
-          core-version: '1.0.0-rc1+3c0520448'
-      - name: Check source and library targets
+          version: ${{ env.MOONBIT_VERSION }}
+          core-version: ${{ env.MOONBIT_VERSION }}
+      - name: Check compiler, source and public interfaces
         if: matrix.os != 'macos-15-intel'
         shell: bash
         run: |
+          moon version --all
+          moonc -v 2>&1 | grep -F "v$MOONBIT_VERSION "
           moon update
           moon fmt --check
           moon check --target all --deny-warn
-          moon test --target js --deny-warn
-          moon test . --target wasm-gc --deny-warn
-          moon test . --target wasm --deny-warn
+          moon info
+          git diff --exit-code -- '*.mbti'
+      - name: Build the CLI and run the quick start
+        if: matrix.os != 'macos-15-intel'
+        run: |
+          moon build cmd/main --target js --release --deny-warn
+          moon run examples/library --target wasm-gc
+      - name: Test debug and release builds on all supported targets
+        if: matrix.os != 'macos-15-intel'
+        shell: bash
+        run: |
+          moon test --target all --deny-warn
+          moon test --target all --release --deny-warn
+      - name: Install the packaged library and exercise the CLI
+        if: matrix.os != 'macos-15-intel'
+        run: |
           python tests/package_consumer.py
       - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         if: matrix.os == 'macos-15-intel'
