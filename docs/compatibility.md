@@ -1,10 +1,12 @@
 # 从相机时钟到交付照片
 
-TrailStamp 0.7.1 的处理单位是一次行程。完整的离线照片定位流程覆盖导入多份轨迹和成批照片、校正相机时钟、预览位置、写出 JPEG 或 XMP、生成浏览与 GIS 文件、中断后的续交，以及接收方的成品核验。每张照片都单独给出定位结果或跳过原因，成功记录附有对应的文件、轨迹段和采样时间。
+TrailStamp 0.8.0 的处理单位是一次行程。完整的离线照片定位流程覆盖导入多份轨迹和成批照片、校正相机时钟、预览位置、写出 JPEG 或 XMP、生成浏览与 GIS 文件、中断后的续交，以及接收方的成品核验。每张照片都单独给出定位结果或跳过原因，成功记录附有对应的文件、轨迹段和采样时间。
 
 下面的格式版本定义输入输出契约；后文的 ExifTool、Pillow、GDAL 版本用于说明独立验证环境。
 
 ## 格式与输出
+
+定位库和命令行共用 [MoonBit 时间解析](../timestamp.mbt)。接受 `YYYY-MM-DDThh:mm:ss` 和 `YYYY:MM:DD hh:mm:ss`，可跟 1 至 9 位小数，截取到毫秒。后缀为 `Z` 或 `±HH:MM`，最大偏移为 14 小时。没有后缀时需指定相机的偏移值。按公历检查日期，UTC 换算后年份限定为 0001 至 9999，秒为 00 至 59。[换日、闰年与格式测试](../timestamp_wbtest.mbt)
 
 | 环节 | 数据约定 | 输出行为 |
 | --- | --- | --- |
@@ -28,7 +30,7 @@ TrailStamp 0.7.1 的处理单位是一次行程。完整的离线照片定位流
 | 预览后交片 | 预览不生成照片；正式交付的路径、位置与时间一致；既有文件保持原样 | [预览/交付对照](../tests/preview.py)、[输出路径](../tests/output_paths.py) |
 | 在其他软件中使用 | ExifTool 读取 JPEG/XMP 的 GPS，Pillow 解码相同像素，GDAL 打开二维 WGS 84 点图层 | [照片读回](../tests/reference.py)、[GIS 读回](../tests/geojson.py) |
 | 在本机查看照片分布 | 报告中的点与 GeoJSON 经纬度对应；点位选择、搜索与状态筛选同步，同位置照片均可查看 | [位置对照](../tests/report_map.py)、[浏览器交互](../tests/browser.cjs) |
-| 安装定位库用于自己的应用 | 从源码包导入公开接口，在 JS 与 Wasm GC 上计算同一张照片的位置 | [独立消费者](../tests/package_consumer.py)、[库示例](../examples/library/main.mbt) |
+| 安装定位库用于自己的应用 | 从源码包导入公开接口，在 JS、Wasm GC、Wasm 和原生后端计算同一张照片的位置 | [独立消费者](../tests/package_consumer.py)、[库示例](../examples/library/main.mbt) |
 
 命令行、位置数据、文件路径与浏览器交互均在 Windows、macOS、Ubuntu 的 CI 中运行。路径用例按实际文件系统判断大小写行为，固定磁盘名称后更换输入路径的拼写，并核对最后生成的文件。
 
@@ -131,7 +133,7 @@ Fiona 1.10.1 / GDAL 3.9.1 已读回三张实拍照片的预览和正式图层，
 
 每个平台都将本机重建的三张 JPEG 与[独立的 Windows 交付清单](../examples/handoff/manifest.json)逐项比对。默认 [CI](../.github/workflows/ci.yml) 在 Linux 构建并检查携带许可的单文件程序。Intel Mac 先独立核对构建文件的 SHA-256，再执行整套命令行、浏览器和磁盘测试。手动运行时可另选 Apple Silicon 的 macOS 15 或 26，直接从源码编译，并增加 MoonBit 多目标测试和独立软件包消费者测试。
 
-浏览器版本由 Playwright 1.62.1 固定。WebKit 使用其测试运行程序，窄屏由桌面浏览器调整窗口，未作为 iPhone、Android 或原版 Safari 的设备实测。命令行运行在桌面系统。定位库的独立消费者覆盖 JS 和 Wasm GC，纯定位测试同时覆盖 Wasm。
+浏览器版本由 Playwright 1.62.1 固定。WebKit 使用其测试运行程序，窄屏由桌面浏览器调整窗口，未作为 iPhone、Android 或原版 Safari 的设备实测。命令行运行在桌面系统。定位库覆盖 JS、Wasm GC、Wasm 和原生后端，照片文件操作使用 Node.js 24。标准 CI 在 Ubuntu 和 Windows 编译源代码，Intel Mac 运行经过摘要核对的 Linux 构建产物。
 
 三种主机时区 UTC、America/Los_Angeles、Pacific/Auckland 依次处理同一组相机输入，UTC 时刻、经纬度、轨迹依据与 XMP 字节完全相同。文件名比较按实际卷上的文件身份核对，涵盖仅大小写不同的名字，以及 `café` 与 `café` 的 Unicode 组合写法。macOS 测试卷使用临时镜像，执行后卸载并丢弃镜像。[时区与实际卷验证](../tests/platforms.py)
 

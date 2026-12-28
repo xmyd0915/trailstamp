@@ -4,14 +4,26 @@
 
 交片时可以附上一页[离线核验清单](docs/handoff.md)。接收人用浏览器选择收到的目录，即可找出缺片、内容变化和额外文件，无需安装 TrailStamp 或取得原片和轨迹。
 
-## 给一组照片定位
+## 先算出一张照片的位置
 
-命令行使用 MoonBit 1.0.0-rc1 和 Node.js 24。先取得源码，然后在项目目录运行。第一次安装依赖需要联网。
+安装 [MoonBit](https://www.moonbitlang.com/download/) 1.0.0-rc3。下面的例子自带相机时间与两个 GPS 采样点，无需准备照片。首次获取依赖需要联网。
 
 ```sh
 git clone https://github.com/xmyd0915/trailstamp.git
 cd trailstamp
 moon update
+moon run examples/library --target wasm-gc
+```
+
+相机显示 2008 年 5 月 8 日 09:54:28，拍摄时区为 UTC−08:00。示例将时间换算成 UTC，在相隔 11 秒的两个轨迹点之间定位。输出中的 `latitude` 约为 `36.44857533`，`longitude` 约为 `-116.85524490`，`window_ms` 为 `11000`。
+
+想直接看三张实拍照片的结果，另装 Node.js 24 和 Python 3，在同一目录运行 `python tests/delivery.py --demo recovery`。打开 `recovery/verified.html` 查看位置，打开 `recovery/tagged/check.html` 选择 `tagged` 和 `incomplete` 两个文件夹，对比完整与缺片的批次。[实拍来源和操作](docs/handoff.md)
+
+## 给自己的照片定位
+
+命令行需要 Node.js 24。将下面的轨迹、照片名和相机时区换成自己的数据，输出使用新目录。
+
+```sh
 moon run cmd/main --target js -- --track walk.gpx --offset +08:00 --out located IMG_001.jpg IMG_002.jpg
 ```
 
@@ -199,17 +211,17 @@ Furnace Creek 的三张照片可以由两份不同版本的 GPX 连续定位。�
 
 ## 运行平台与浏览器
 
-命令行在 Windows、macOS 和 Linux 上使用相同参数，依赖 MoonBit 1.0.0-rc1 与 Node.js 24。Windows PowerShell 和 macOS/Linux 终端均可直接运行上面的单行命令；包含空格的路径用双引号括起。相机时间按 Exif 时区或 `--offset` 解释，更换电脑的系统时区不会改变定位结果。
+命令行在 Windows、macOS 和 Linux 上使用相同参数，依赖 MoonBit 1.0.0-rc3 与 Node.js 24。Windows PowerShell 和 macOS/Linux 终端均可直接运行上面的单行命令；包含空格的路径用双引号括起。相机时间按 Exif 时区或 `--offset` 解释，更换电脑的系统时区不会改变定位结果。
 
 离线报告在三种系统上分别用 Chromium、Firefox 和 WebKit 检查。可以用鼠标或键盘选择点位、搜索与筛选，整包移动后仍可显示和打开同一目录树内的照片。macOS 另在大小写敏感 APFS、普通 APFS 和 exFAT 测试卷上运行完整交付。[平台、磁盘与浏览器的复现范围](docs/compatibility.md#平台磁盘与浏览器)
 
 ## 在自己的 MoonBit 程序中定位
 
-在自己的项目目录安装定位库，再在所用的 `moon.pkg` 中导入 `"xmyd0915/trailstamp" @trail`。[MoonCakes API 文档](https://mooncakes.io/docs/xmyd0915/trailstamp@0.7.1)
+在自己的项目目录安装定位库，再在所用的 `moon.pkg` 中导入 `"xmyd0915/trailstamp" @trail`。[MoonCakes API 文档](https://mooncakes.io/docs/xmyd0915/trailstamp@0.8.0)
 
 ```sh
 moon update
-moon add xmyd0915/trailstamp@0.7.1
+moon add xmyd0915/trailstamp@0.8.0
 ```
 
 照片索引、旅行日志等程序可以把每个连续的轨迹段作为一组 `Fix` 传给 `TrackLog::new`，再把 UTC 毫秒时间传给 `locate_with_sources`。返回结果包含位置、原始轨迹段在数组中的索引和采样区间。随包示例使用 Furnace Creek 的两个实际 GPS 点，计算中间那张照片的位置。[完整示例](examples/library/main.mbt)
@@ -219,7 +231,9 @@ moon run examples/library --target wasm-gc
 python tests/package_consumer.py
 ```
 
-第二条命令打出 MoonCakes 格式的源码包，再从独立的 JS 和 Wasm GC 项目导入包内的定位库。
+第二条命令打出 MoonCakes 格式的源码包，再从独立项目导入定位库，在 JS、Wasm GC、Wasm 和原生后端核对坐标。
+
+在自己的程序中调用 `@trail.parse_timestamp("2008:05:08 09:54:28", fallback="-08:00")` 与 `@trail.parse_timestamp("2008-05-08T17:54:28Z")`，两次都会得到 `1210269268000L`。函数返回 UTC 毫秒，输入缺少时区或日期无效时抛出错误。可把返回值直接交给 `correct_clock` 和 `locate_with_sources`。
 
 ## 用真实照片复核
 
